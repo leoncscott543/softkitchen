@@ -120,6 +120,8 @@ Both then clear the low three bits, rounding the adjusted input down to a multip
 
 ## What Halo should add
 
+The [first kernel](KERNEL.md) can already build and launch a single C program. This experiment runs separately. Its two sets of measurements give us concrete inputs for the proposed [incremental viewport](ARCHITECTURE.md#incremental-views).
+
 Today a person has to keep track of the command, IR, DLL, loaded function, and return value by hand. The first Halo test is to connect them automatically, keep the two histories separate, and let someone else reopen the exact comparison.
 
 This exercise observes function inputs and returns. It looks up an entry address and inspects static disassembly. It does **not** trace each instruction, record every compiler pass, or measure the cost of a live observer.

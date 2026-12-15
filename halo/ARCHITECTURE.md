@@ -1,10 +1,12 @@
 # Halo architecture
 
-[Softkitchen](../README.md) · [Halo](README.md) · [Native experiment](EXPERIMENT.md)
+[Softkitchen](../README.md) · [Software Singularity](README.md#software-singularity) · [Run the kernel](KERNEL.md) · [Native experiment](EXPERIMENT.md)
 
 > A real-time source, data, and runtime singularity of software.
 
-**Status — adopted design direction, revision 1.** The law and five layers below guide what we build. We can revise them as we learn. The kernel mechanisms are proposals. The [jumping note experiment](EXPERIMENT.md) exercises one native build path by hand.
+**Design direction, revision 2.** The law of continuity and the five layers guide implementation. This revision connects the first working build loop to the proposed model for incremental views.
+
+**Implemented today.** The [Rust kernel](KERNEL.md) compiles one C file, replaces the product only after a successful build, runs it, and exits. The [smoke test](test_kernel.py) exercises this boundary. A failed compile leaves the previous binary intact. A bad run can still replace a good binary. The persistent daemon, viability checks, provenance store, and live queries below remain proposals.
 
 ## The law of continuity
 
@@ -45,9 +47,40 @@ Suppose B upgrades a score to a format A cannot read, then crashes. Keeping A's 
 
 Continuity promises a way to run the product again. Resuming the exact live session requires additional checkpoint support. If a required external service disappears, Halo must identify the missing dependency and report that recovery is unverified.
 
+## Incremental views
+
+**State is what exists. Change is what we compute. History is what we preserve.**
+
+Suppose a viewport asks how many grid positions disagree in the accepted build. We want to ask once and keep the answer current. A failed edit belongs in the build history, yet it should generate no change in that answer.
+
+The proposal borrows [DBSP's incremental view maintenance model](https://arxiv.org/abs/2203.16684). Each logical step brings a batch of changes. The maintained answer after applying the output changes must equal a fresh evaluation of the query over the same input snapshot.
+
+```text
+inputs[t] = inputs[t-1] + delta_inputs[t]
+view[t]   = view[t-1]   + delta_view[t]   = query(inputs[t])
+```
+
+For a fixed test suite, join the accepted version to its selected complete measurement. Keep the version in the result even when its measurement is missing. In the [jumping note experiment](EXPERIMENT.md), A uses a release bias of four and B uses three. The counts below come from the native experiment. The transitions are a proposed test sequence.
+
+| Event | Change to the current view | Visible answer |
+| --- | --- | --- |
+| No accepted version | None | No product yet |
+| A becomes viable | Add (A, unknown) | A, unmeasured |
+| A finishes all 4,096 comparisons | Replace (A, unknown) with (A, 512) | A, 512 |
+| The next draft fails to compile | None | A, 512 |
+| B measures zero disagreements as a candidate | None | A, 512 |
+| Promote B | Replace (A, 512) with (B, 0) | B, 0 |
+| Revert to A | Replace (B, 0) with (A, 512) | A, 512 |
+
+Publish a replacement as one logical step. In [DBSP's weighted collections](https://docs.rs/dbsp/latest/dbsp/tutorial/index.html), the old row carries weight `-1` and the new row `+1`. Retracting a row from the current answer leaves both measurements and the transition history intact. Zero means a complete suite found no disagreements. Missing or partial evidence must remain distinguishable from zero.
+
+The **Engine** decides when a version becomes active and supplies that change to the circuit. **Memory** retains the evidence and can expose Arrow batches. **View** can use DataFusion for a fresh query, an incremental circuit for a standing question, or a direct subscription for one value. These are different access paths within the same five layers.
+
+Before adopting the [Rust DBSP runtime](https://docs.rs/dbsp/), compare a maintained view against full recomputation after every step above. Measure update latency, retained memory, and downstream changes per input. A single edit can affect many results. A compact input delta alone gives no speed guarantee.
+
 ## Kernel design
 
-The first question for the kernel comes from the [jumping note](EXPERIMENT.md). **Why did the note jump from 96 to 104 when I lifted my finger?** The input stayed at tick 100. Can we explain that jump while a different build of the same code is live in the same process?
+The [jumping note](EXPERIMENT.md) gives the kernel a harder question than the hello fixture. **Why did the note jump from 96 to 104 when I lifted my finger?** The input stayed at tick 100. Can we explain that jump while a different build of the same code is live in the same process?
 
 ### 1. Put the boundary at the loaded code
 
@@ -196,11 +229,14 @@ Changing a running product is a later capability. It requires a compatible calli
 | Build lineage | C, Clang, LLVM IR, LLD, debug metadata | Which edges can we establish without a compiler fork? |
 | Loaded code | Windows x64 PE/COFF for the current fixture, then Linux x86-64 ELF | Which identities and queries survive a different loader and binary format? |
 | Second compiler | GCC on the same Linux fixture | Can the kernel keep its contract without depending on LLVM-specific IDs? |
-| Batch analysis | [Arrow-compatible buffers](https://arrow.apache.org/docs/format/Columnar.html) and DataFusion queries | Where do conversion, indexing, and ownership costs show up? |
+| Batch analysis | [Arrow-compatible buffers](https://arrow.apache.org/docs/format/Columnar.html) and [DataFusion table providers](https://datafusion.apache.org/library-user-guide/custom-table-providers.html) | Where do conversion, indexing, and ownership costs show up? |
+| Continuous views | DBSP-style incremental maintenance | For which queries does retained state earn its memory cost? |
 
 A custom ISA, VM, language, or compiler fork becomes interesting when a specific experiment identifies a missing capability. The kernel should have a useful answer for a project we cannot recompile.
 
-## What would count as a first working kernel?
+## What would prove the next stage?
+
+First, link the [hello run](KERNEL.md#where-did-the-addition-go) to the exact source, compiler invocation, intermediate representation, and executable that produced it. A second invocation with the same flags is useful for comparison but cannot establish that lineage. Then use the two-image experiment to test the harder cases.
 
 1. **Ingest the fixture.** Record both builds and their actual inputs. Resolve an observation at tick 100 back to the right definition even with both DLLs loaded. Navigate forward from that definition to the affected calls.
 2. **Make the answer portable.** Reopen one bookmark from two clients. Rebuild the source and verify the old bookmark still yields the original evidence.

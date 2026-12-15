@@ -2,6 +2,8 @@
 
 *A real-time source, data, and runtime singularity of software.*
 
+[Run the kernel](KERNEL.md#run-it) · [Read the design](ARCHITECTURE.md) · [Explore the jumping note](EXPERIMENT.md)
+
 It still blows my mind that we figured out how to have a casual conversation with ones and zeroes.
 
 Look at what we stacked up to get here. Materials, electrons, transistors, logic gates. Arithmetic, registers, memory, microarchitectures, instruction sets. Assemblers, linkers, loaders, kernels. Languages, compilers, intermediate representations, virtual machines. Protocols and networks that span the planet. Interfaces that let us make music, tell stories, and talk to each other.
@@ -12,11 +14,21 @@ Now we can put an AI in a loop with those tools and let it write, run, observe, 
 
 For me, a lot of the joy is in dreaming up experiences for each other. Sometimes we even invent a whole new medium to work in. I'd like to take that tower of abstractions and bring it back together into a single human creative experience.
 
-That's what I mean by *singularity*. Keep the layers. Make the distance between them something we can travel.
+## Software Singularity
+
+**Software Singularity** is the idea that we can fold the abstraction hierarchy back onto itself. A person or an agent should be able to address a single moment in the life of a product and navigate its structure, meaning, measured behavior, history, and causes together.
+
+The picture in my head is a wormhole. Fold the stack until two places that used to be a dozen translations apart are neighbors. Touch a number on the screen and reach the compiler decision that helped put it there. Unfold the connection and you can inspect the journey in between.
+
+Take the [first kernel](KERNEL.md). The C source says `1 + 1`. The console shows `2`. In a separate inspection build, the compiler already hands `printf` the constant `2`. A runtime trace alone could leave us looking for an addition that never needed to execute.
+
+That gives the metaphor a practical test. Start with a recorded result and reach the exact build input behind it. From that input, find the affected observations again. Both directions must agree on which build and run we mean. Remove the supporting record and the shortcut must expose the gap, even if an agent can guess the answer.
+
+**Software Singularity** is the research goal. **Halo** is the kernel we're building to test it. **Softkitchen** is the place where someone should be able to use it to make something they care about.
 
 ## A project with its whole life in view
 
-Halo is a proposal for a small, project-scoped operating system. Its job is to keep track of what the software is made of, how it became executable, and what happens when it runs. The product still runs on its own runtime and hardware.
+We want Halo to work like a small, project-scoped operating system. Today [the Rust host](main.rs) supervises one build and one native run. Eventually it should keep track of what the software is made of, how it became executable, and what happens as it evolves.
 
 Think of a moment during development when all of these things are true.
 
@@ -69,4 +81,4 @@ Each is a **viewport**. What it can see, how current it is, and what it can chan
 
 A good first test of Halo is whether I can point at a moment in the product, hand that moment to an agent, and have us both investigate **the same thing** without exchanging screenshots or trying to reconstruct which version we meant.
 
-[Back to Softkitchen](../README.md) · [Kernel architecture](ARCHITECTURE.md) · [Run the first experiment](EXPERIMENT.md)
+[Back to Softkitchen](../README.md) · [Kernel walkthrough](KERNEL.md) · [Kernel architecture](ARCHITECTURE.md) · [Native experiment](EXPERIMENT.md)

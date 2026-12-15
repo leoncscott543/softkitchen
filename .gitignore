@@ -1,0 +1,15 @@
+# Local configuration and editor state
+.env
+.env.*
+!.env.example
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local builds and captures
+target/
+build/
+captures/
+*.pdb
+*.dmp

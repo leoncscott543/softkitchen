@@ -29,15 +29,21 @@ Which version is *the project*? You need all four. You also need to know exactly
 
 Halo would keep their relationships available at the same time. You could inspect the running build without losing your place in the draft, then try the candidate with the recorded input. Nothing should silently attribute yesterday's behavior to today's source.
 
+## Why Halo?
+
+I think of the running software as a body. Halo is something like a soul that surrounds it. Part of it can reach inside through a hook in the binary. Much of it lives beyond the reach of any one process.
+
+Before the first binary exists, Halo already has something to work with. It can hold our sketches, our code, and the assumptions we made to fill in the missing parts. Imagine we're building a musical instrument. One day, we press a key and hear the first note.
+
+I want to be able to break the next build a hundred times and still play that note.
+
+That's the [law of continuity](ARCHITECTURE.md#the-law-of-continuity). Once the product comes to life, Halo has a responsibility to keep a working version within reach. Even a return to an older version becomes a new moment in the life of the same product.
+
 ## The product and its reflection
 
-I picture a thin halo around the real, fully compiled product, with connections reaching into the places where we can learn something useful.
+In the [five-layer design](ARCHITECTURE.md#five-layers), the **Product** is the fifth layer. **Core** gives it identity, the **Engine** builds and runs it, **Memory** keeps its history, and **View** lets us explore it. Those four surround the software we actually use.
 
-**The data engine** keeps an indexed history of source, dependencies, compiler transformations, binaries, loaded code, and observations. Much of that history can be assembled while the product is being built.
-
-**The supervisory runtime** connects that history to the living product. It can receive observations, ask for more detail, or offer a supported intervention. Every connection has a cost and a limit.
-
-Together they give us a way to build a digital twin selectively. If we're investigating one rounding decision, a function and its inputs may be enough. If we're investigating a missed audio deadline, we might also need scheduling, device, and timing evidence. A reconstructed run has its own identity. We can compare it with the original and see where they diverge.
+We can reconstruct a digital twin selectively. If we're investigating one rounding decision, a function and its inputs may be enough. If we're investigating a missed audio deadline, we might also need scheduling, device, and timing evidence. A reconstructed run has its own identity. We can compare it with the original and see where they diverge.
 
 ## Hypervision
 

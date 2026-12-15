@@ -42,7 +42,8 @@ The build can tell us which rule ran. The musician can tell us whether the instr
 The first piece I want to build is **Halo**, a computational kernel that would connect the tools we already use to a shared history of how the software was made and what it actually did.
 
 - [The idea behind Halo](halo/README.md) explores how a human and an agent could look at the same moment from different levels of abstraction.
-- [The kernel architecture](halo/ARCHITECTURE.md) lays out the data model, memory layout, runtime boundaries, and the tradeoffs we need to measure.
+- [The law of continuity](halo/ARCHITECTURE.md#the-law-of-continuity) starts with a promise. Once the product works, you should be able to break the next build and still use the last one.
+- [The five layers of Halo](halo/ARCHITECTURE.md#five-layers) explain how Core, Engine, Memory, and View surround the fifth layer, the working product itself.
 - [The jumping note experiment](halo/EXPERIMENT.md) reproduces the rounding problem today with two tiny native builds. There's no Halo installation required.
 
 This is a design-stage project. The experiment is real. The connected kitchen is what we're setting out to build.

@@ -212,6 +212,18 @@ Make room for the next save. The [opening scan](MEASUREMENTS.md#a-save-during-th
 
 The [column lab](lab/README.md) tests Arrow and DataFusion on leased pages, Vortex on immutable columns and Zenoh with a local peer. Only generated samples cross that boundary. It is a separate executable so a directory can open without any of these services. A peer must never be necessary to read a local ID.
 
+#### Navigate one observation
+
+Use the reader's in-memory indexes for the [explorer and the pipe](CORE.md#explore-a-project). They already answer which version was present, who refers to a record and which claims had arrived. Keeping a second database in sync would add a second place to resolve those questions. The terminal keeps its own directory order, folds, history and selection. It indexes line breaks as a file comes into view. A Tokio loop gives input a turn between batches of publications. Capture continues while a person studies a held prefix.
+
+An [opening scan](inspect/worktree/opening.rs) can see names far sooner than it can read contents. The watcher can publish the name as a directory entry. The terminal can request an earlier read with its row number. The watcher accepts only IDs it already queued. It checks the parent and the file again. This costs one extra row per queued file and four bytes per ID in the temporary queue. The reader can stay on that first observation while the file arrives, changes or disappears.
+
+Start with a file **occurrence**. Walk to its line range through the parent claim and follow the correspondence to the instruction or operation. Two files can have identical bytes. Two builds can cite the same line number. Neither establishes that the observations belong together. Let a person inspect the claim, its scope and both ends. If no witness exists, keep the source bytes in view. Identify field encodings separately from bytes found in a file or instruction.
+
+The [counter example](CORE.md#watch-a-line-execute) uses an explicit, separate CPython recorder. It runs trusted code and reports opcode visits before dispatch, with selected integer inputs and outputs. Each report belongs to one declared run. Bind the source once when ingesting the first log byte by filename and digest. Preserve missing coverage as a gap. A later edit cannot inherit those visits. Replay follows a unique `Precedes` claim in the same run within the held prefix. Its reading speed is independent of capture. A static decode still says nothing about whether a processor executed an instruction. General native tracing, a live cross-process subscription and complete data dependencies remain open.
+
+#### Plan for larger workloads
+
 Start with an in-memory, heterogeneous store. Use compact records where a producer appends one event at a time and typed column buffers where readers process many events together. Keep different schemas for calls, mappings, source spans, and relationships.
 
 The low-latency design borrows a constraint from high-frequency trading. Keep allocation, symbol resolution, graph traversal, and disk I/O off the critical path. A probe should write a small record with preassigned IDs and return. *Real time* here means measured, bounded work at the probe and visible lag everywhere downstream. We have no hard deadline guarantee.

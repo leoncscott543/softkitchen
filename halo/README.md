@@ -22,9 +22,11 @@ The picture in my head is a wormhole. Fold the stack until two places that used 
 
 Take the [first kernel](KERNEL.md). The C source says `1 + 1`. The console shows `2`. In a separate inspection build, the compiler already hands `printf` the constant `2`. A runtime trace alone could leave us looking for an addition that never needed to execute.
 
-**Try it while you work.** Open any directory with `halo --core .`. [Hold the stream through a 4,096-function build](CORE.md#hold-the-stream) or follow [six lines of C down to a single bit](CORE.md#follow-one-bit) with `halo --core --build --query "kind=instruction" halo/fixtures/dinner`. Pin a row, change a value, break the build and fix it. The earlier instruction stays within reach.
+**Try it while you work.** Open any directory with `halo --core .`. Press `*` to unfold the [whole tree](CORE.md#explore-a-project) and Ctrl+P to find a file. [Hold the stream through a 4,096-function build](CORE.md#hold-the-stream) or follow [six lines of C down to a single bit](CORE.md#follow-one-bit) with `halo --core --build --goto main.c:4 halo/fixtures/dinner`. Pin a row, change a value, break the build and fix it. The earlier instruction stays within reach.
 
-![A recorded Halo Core session following a C edit through a compiler error to a one-bit difference in the linked image](media/halo-core.gif)
+![A recorded Halo Core session following a C edit through a compiler error to a one-bit difference in the linked image](media/halo-explorer.gif)
+
+[Watch a Python counter run](CORE.md#watch-a-line-execute) with `python -B scripts/trace_python.py --demo` after building the release binary. Follow one assignment through three different values, down to the low bit of each. The recorder runs the example. The earlier [Linux stream recording](media/halo-core.gif) shows a static compiler inspection.
 
 That gives the metaphor a practical test. Start with a recorded result and reach the exact build input behind it. From that input, find the affected observations again. Both directions must agree on which build and run we mean. Remove the supporting record and the shortcut must expose the gap, even if an agent can guess the answer.
 

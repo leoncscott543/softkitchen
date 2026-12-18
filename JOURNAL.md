@@ -109,3 +109,9 @@ We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved
 ## 2026-12-18 · What if the person reading stops?
 
 An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.
+
+## 2026-12-18 · How far can I follow this number?
+
+Click the `2` in the instruction next to a line of C. The fourth bit from the right in its second byte is off. Break the expression, fix it to make `10`, and that bit turns on. Where did we see the addition run? We didn't. The compiler had already done the arithmetic.
+
+In [a little Python counter](halo/CORE.md#watch-a-line-execute) the same line runs three times. This time we can visit each store and follow its value. [Keep the route back](halo/ARCHITECTURE.md#navigate-one-observation) to the exact line, the claim and the run. Leave the person there while the next change comes in.

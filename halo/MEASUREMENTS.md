@@ -91,7 +91,20 @@ The median and working set improved. Reused bodies took about 4% longer at p99 i
 
 ### Drawing the terminal
 
-A separate [frame test](inspect/screen/tests.rs) times layout and full color output to memory for 2,000 individual 113 × 26 frames. Windows took 29,500 ns at p50 and 75,900 ns at p99. Linux took 20,466 ns and 47,599 ns. A terminal emulator, its output channel and the display add time. The interactive view samples at about 30 Hz and updates changed rows. Use the plain pipe for an ordered stream.
+The [frame test](inspect/screen/tests.rs) moves through 16 matches for `op=mov` in 128 small builds. A second case adds 100,000 files and moves through the expanded tree in strides of 7,919. Each case warms up for 100 frames and measures the next 2,000 at 113 × 26. The clock includes selection, layout and color output through Crossterm to memory. All cells and changed cells are separate runs. Finding differences has its own cost.
+
+| Working set | Output | Windows p50 / p99 µs | Linux under WSL p50 / p99 µs |
+| --- | --- | ---: | ---: |
+| 16 matches | All cells | 89.60 / 165.00 | 113.64 / 235.78 |
+| 16 matches | Changed cells | 82.50 / 170.40 | 78.17 / 194.05 |
+| 100,000 files | All cells | 92.90 / 164.40 | 115.58 / 483.21 |
+| 100,000 files | Changed cells | 88.20 / 173.00 | 89.43 / 367.17 |
+
+Input wakes the terminal immediately. It samples publications and motion at about 30 Hz and sends changed cells. Use the plain pipe for an ordered stream.
+
+In a separate Windows pseudoterminal check, we created 100 folders of 100 small Python files plus two entry points. Opening the last one with `--goto dir-99/z.py:5` took 107 ms to show the requested source while the scan continued. We sent alternating Down and Up keys at 113 × 26 with motion off. After ten warmups, the next 100 writes through the updated line number in the terminal parser measured 3.57 ms p50, 5.29 ms p95 and 5.50 ms p99. That excludes physical display refresh. Reading all 10,002 files took 92.3 s in this run, including a held edit and resume. The cost of opening fresh files varied considerably between runs.
+
+With 802 files and a recorded counter run, the last store was visible after 108 ms. We selected another, still queued file with Ctrl+P. Its second line was on screen 319 ms after launch, with 56 files read. The whole scan took 3.24 s. These are individual observations on one machine.
 
 ## Page size
 
@@ -156,7 +169,7 @@ Encoding and opening use an in-memory byte vector. Sizes shown are from a repres
 
 ### Measure the whole path
 
-The 4,096-function build took 3.08 s to deliver completion on Windows and 1.46 s on Linux under WSL in one release run each. The 10,000-file burst finished with no lost hints or unresolved paths on either machine. Linux retried 28 reads. Total time including generating the files was 4.16 s on Windows and 0.59 s on Linux. Both systems used their own temporary filesystems. The [113 × 26 frame check](inspect/screen/tests.rs) rendered 2,000 frames to memory. Windows measured 17.60 µs p50 and 59.30 µs p99. Linux measured 18.24 µs p50 and 53.26 µs p99. Terminal I/O and refresh are separate.
+The 4,096-function build took 3.08 s to deliver completion on Windows and 1.46 s on Linux under WSL in one release run each. The 10,000-file burst finished with no lost hints or unresolved paths on either machine. Linux retried 28 reads. Total time including generating the files was 4.16 s on Windows and 0.59 s on Linux. Both systems used their own temporary filesystems. At that stage the 113 × 26 frame check rendered 2,000 frames to memory. Windows measured 17.60 µs p50 and 59.30 µs p99. Linux measured 18.24 µs p50 and 53.26 µs p99. The [explorer check](#drawing-the-terminal) now includes a large directory and different navigation tasks.
 
 The [C reader](abi/README.md) found the same address for four equal blocks in a single mapping on native Windows x64, Linux x86-64 under WSL and Linux ARM64 under QEMU user emulation. Each process owns its own virtual addresses. A Windows capture reopened under Linux, and a Linux capture reopened under Windows with the recorded addresses and bits. The two processes in the peer test use a separate image from the mutable session. The test holds one cursor while three file versions arrive and verifies that another process cannot write the published image.
 

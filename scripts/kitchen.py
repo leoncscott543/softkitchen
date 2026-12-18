@@ -113,11 +113,16 @@ def start(args):
     print(f"Continue in {dest}")
 
 
+LOCAL_NAMES = {".codex-attachments", ".git", ".ssh", ".aws", ".gnupg", ".npmrc", ".netrc",
+               ".pypirc", "credentials", "captures", "target", "artifacts", "build"}
+
+
 def private(path):
-    p = Path(path)
-    return (p.name.lower().startswith((".env", "id_rsa", "id_ed25519"))
-            or p.suffix.lower() in {".halo", ".pem", ".key", ".p12", ".pfx", ".dmp", ".pdb"}
-            or {s.lower() for s in p.parts} & {".git", "captures", "target", "artifacts", "build"})
+    # Check every component, both for named saves and for earlier commits.
+    return any(part in LOCAL_NAMES
+               or part.startswith((".env", "id_rsa", "id_ed25519"))
+               or part.endswith((".halo", ".pem", ".key", ".p12", ".pfx", ".dmp", ".pdb"))
+               for part in Path(path).as_posix().lower().split("/"))
 
 
 def named_files(paths):

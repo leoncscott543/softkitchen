@@ -42,6 +42,7 @@ pub(super) struct Row<'a> {
     pub directory: bool,
     pub open: bool,
     pub depth: usize,
+    pub children: usize,
     trail: &'a [Step],
 }
 
@@ -212,9 +213,11 @@ impl Tree {
 
     pub(super) fn row(&self, index: usize) -> Option<Row<'_>> {
         let step = self.visible.get(index)?;
+        let entry = &self.paths[&step.path];
         Some(Row {
             path: &step.path,
-            id: self.paths[&step.path].id,
+            id: entry.id,
+            children: entry.children.len(),
             directory: step.directory,
             open: step.open,
             depth: step.depth,

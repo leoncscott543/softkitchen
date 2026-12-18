@@ -76,6 +76,7 @@ pub(super) fn tail(s: &str, width: u16) -> String {
 pub(super) const HELP: &[&str] = &[
     "Explore",
     "  :   Ctrl K   F2    Search actions and open record counts",
+    "  z   F11            Maximize or restore the focused pane",
     "  Tab / Shift Tab     Move between panes",
     "  1  2  3  4  5      Tree   source   flow   bytes   links",
     "  ↑ ↓   PgUp PgDn    Move one row or a page    Home first",
@@ -98,6 +99,7 @@ pub(super) const HELP: &[&str] = &[
     "",
     "Pointer",
     "  Click row or bit   Select    click link arrow to follow",
+    "  Double click       Open a row or maximize a pane title",
     "  Wheel              Move in pane     Ctrl wheel zoom tree",
     "  Drag               Change pane width or source height",
     "  Alt arrows         Resize files or source   0 reset",
@@ -239,7 +241,8 @@ impl Screen {
         if !numbers.is_empty() {
             put(buf, published, numbers, QUIET);
             self.bind(part(published, 0, 13), Action::Query(""));
-            self.bind(rest(published, 13), Action::Query("kind=file head"));
+            self.bind(part(published, 13, 14), Action::Query("kind=file head"));
+            self.bind(rest(published, 27), Action::Key(Char(':')));
         }
         let r = row(a, 1);
         let mut x = 1;
@@ -467,6 +470,11 @@ impl Screen {
                     Char(' '),
                 ),
                 ("/", "query", Char('/')),
+                (
+                    "z",
+                    if self.maximized { "restore" } else { "fill" },
+                    Char('z'),
+                ),
                 ("Esc", "back", KeyCode::Esc),
                 ("?", "keys", Char('?')),
                 ("q", "quit", Char('q')),
@@ -574,7 +582,7 @@ impl Screen {
     fn layout(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
         let w = a.width;
         let pane = self.page.focus;
-        if w >= 78 && a.height >= 10 {
+        if !self.maximized && w >= 78 && a.height >= 10 {
             let t = self
                 .sizes
                 .tree
@@ -590,7 +598,7 @@ impl Screen {
             self.tree_rows(buf, p, tree);
             self.center(buf, p, main);
             self.right(buf, p, detail);
-        } else if w >= 58 && a.height >= 9 {
+        } else if !self.maximized && w >= 58 && a.height >= 9 {
             if pane == Pane::Tree {
                 let (tree, main) = self.divide(
                     buf,
@@ -612,7 +620,7 @@ impl Screen {
             }
         } else {
             let primary = matches!(pane, Pane::Tree | Pane::Source | Pane::Flow | Pane::Stream);
-            let a = if primary && a.height >= 6 && self.page.card.id.is_some() {
+            let a = if !self.maximized && primary && a.height >= 6 && self.page.card.id.is_some() {
                 self.summary(buf, p, row(a, 0));
                 Rect::new(a.x, a.y + 1, a.width, a.height - 1)
             } else {
@@ -700,6 +708,7 @@ impl Screen {
         }
         self.footer(buf);
         if let Some(edit) = &self.edit {
+            self.hits.clear();
             let n = (edit.suggestions.len() as u16).min(body.height);
             let top = (edit.selected + 1).saturating_sub(n as usize);
             for (i, &id) in edit

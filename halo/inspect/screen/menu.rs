@@ -25,8 +25,29 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Return live", "End", Action::Key(End)),
     ("File history", "o", Action::Key(Char('o'))),
     ("Cycle history layer", "v", Action::Key(Char('v'))),
+    (
+        "History of this scope",
+        "",
+        Action::Layer(history::Layer::All),
+    ),
+    (
+        "Code in this scope",
+        "",
+        Action::Layer(history::Layer::Code),
+    ),
+    (
+        "Executions in this scope",
+        "",
+        Action::Layer(history::Layer::Runs),
+    ),
+    (
+        "Data in this scope",
+        "",
+        Action::Layer(history::Layer::Data),
+    ),
     ("Expand all folders", "*", Action::Key(Char('*'))),
     ("Collapse folders", "_", Action::Key(Char('_'))),
+    ("Maximize or restore pane", "z", Action::Key(Char('z'))),
     ("Reset pane sizes", "0", Action::Key(Char('0'))),
     ("Toggle motion", "m", Action::Key(Char('m'))),
     ("Keyboard and pointer guide", "?", Action::Key(Char('?'))),
@@ -100,8 +121,12 @@ impl Screen {
         self.menu = None;
         match COMMANDS[i].2 {
             Action::Query(q) => {
-                self.submit(p, q.into()).expect("known query");
+                self.preset(p, q);
                 self.motion.go(Pane::Tree, Pane::Stream, Enter);
+                true
+            }
+            Action::Layer(layer) => {
+                self.layer(layer);
                 true
             }
             Action::Key(code) => self.input(p, KeyEvent::new(code, KeyModifiers::NONE)),

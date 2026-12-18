@@ -113,6 +113,8 @@ struct Screen {
     error: Option<String>,
     hits: Vec<(Rect, input::Action)>,
     hover: Option<input::Action>,
+    last_click: Option<(input::Action, u32, std::time::Instant)>,
+    maximized: bool,
     drag: Option<input::Divider>,
     sizes: pane::Sizes,
     panels: Vec<(Pane, Rect)>,

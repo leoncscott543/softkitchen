@@ -307,6 +307,8 @@ fn click_hover_drag_fields_and_back_are_real_hit_targets() {
         (s.page.card.id, s.page.card.byte, s.page.card.bit),
         (Some(id), 3, 4)
     );
+    key(&mut s, &p, End);
+    assert_eq!((s.page.card.byte, s.page.card.bit), (3, 4));
     pointer(&mut s, &p, Action::Key(Char('f')), click);
     assert_eq!(s.page.focus, Pane::Fields);
     key(&mut s, &p, Char('0'));
@@ -672,4 +674,71 @@ fn launch_on_line_edit_unicode_and_drag_scrollbar() {
     key(&mut s, &p, Esc);
     s.paste(&p, "q");
     assert!(s.edit.is_none());
+}
+
+#[test]
+fn maximize_one_pane_and_choose_a_history_scope_without_losing_the_cursor() {
+    use input::Action;
+    let mut p = Pool::new().unwrap();
+    let (op, _) = build(&mut p, 2);
+    let mut s = screen(&p, "");
+    key(&mut s, &p, Char('z'));
+    let one = text(&draw(&mut s, &p, 120, 30));
+    assert!(one.contains("FILES") && !one.contains("FLOW"));
+    assert!(
+        one.contains("CONTENTS") && one.contains("1 entry") && one.contains("10 B"),
+        "{one}"
+    );
+    assert_eq!(s.panels.len(), 1);
+    let click = MouseEventKind::Down(MouseButton::Left);
+    let file = p.head("main.c").unwrap();
+    pointer(&mut s, &p, Action::Field(file, "length"), click);
+    assert_eq!(s.page.card.id, Some(file));
+    assert_eq!(s.page.focus, Pane::Fields);
+    assert_eq!(
+        detail::fields(&p, file)[s.page.card.field.unwrap()].value,
+        "10"
+    );
+    key(&mut s, &p, Esc);
+    draw(&mut s, &p, 120, 30);
+    let select = Action::Select(Pane::Tree, s.tree.selected());
+    pointer(&mut s, &p, select, click);
+    pointer(&mut s, &p, select, click);
+    assert_eq!(s.page.focus, Pane::Source);
+    key(&mut s, &p, Esc);
+    assert!(!s.maximized);
+    key(&mut s, &p, Char('o'));
+    draw(&mut s, &p, 120, 30);
+    pointer(&mut s, &p, Action::Layer(history::Layer::Runs), click);
+    assert_eq!(s.count(), 0);
+    assert!(text(&draw(&mut s, &p, 120, 30)).contains("No matching events"));
+    pointer(&mut s, &p, Action::Layer(history::Layer::Code), click);
+    assert_eq!(s.page.card.id, Some(op));
+    assert_eq!(s.path(), "main.c");
+    key(&mut s, &p, Char('o'));
+    assert_eq!(s.page.focus, Pane::Source);
+}
+
+#[test]
+fn query_bound_applies_to_choices_and_a_new_row_cancels_a_double_click() {
+    let mut p = Pool::new().unwrap();
+    let (old, _) = build(&mut p, 2);
+    let q = format!("op=mov at={}", p.len());
+    let mut s = screen(&p, &q);
+    let (new, _) = build(&mut p, 10);
+    draw(&mut s, &p, 120, 28);
+    s.preset(&p, "kind=instruction");
+    s.sync(&p);
+    assert_eq!(s.page.card.id, Some(old));
+    key(&mut s, &p, End);
+    assert_eq!(s.page.card.id, Some(new));
+    key(&mut s, &p, Char('t'));
+    draw(&mut s, &p, 120, 28);
+    let select = input::Action::Select(Pane::Tree, s.tree.selected());
+    let click = MouseEventKind::Down(MouseButton::Left);
+    pointer(&mut s, &p, select, click);
+    build(&mut p, 11);
+    draw(&mut s, &p, 120, 28);
+    pointer(&mut s, &p, select, click);
+    assert_eq!(s.page.focus, Pane::Tree);
 }

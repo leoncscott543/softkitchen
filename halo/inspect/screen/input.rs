@@ -24,7 +24,9 @@ pub(super) enum Action {
     Query(&'static str),
     Find,
     Choose(usize),
+    Layer(history::Layer),
     Open(Id),
+    Field(Id, &'static str),
     Follow(usize),
     Back(usize),
     Resize(Divider),
@@ -83,11 +85,12 @@ impl Screen {
         self.page.exact = None;
         self.page.inspecting = false;
         self.page.position = 0;
-        self.page.choice = 0;
+        if self.history_visible() {
+            self.page.choice = 0;
+        }
         self.mapped = None;
-        self.page.card = Card::default();
         if self.page.stream {
-            self.page.focus = Pane::Stream;
+            self.focus(Pane::Stream);
         }
     }
 
@@ -196,6 +199,23 @@ impl Screen {
             self.trail.clear();
         }
         Ok(())
+    }
+
+    pub(super) fn preset(&mut self, p: &Pool, filter: &str) {
+        if self.page.query.at.is_some() {
+            self.hold();
+        }
+        self.submit(p, filter.to_owned()).expect("known query");
+    }
+
+    pub(super) fn layer(&mut self, layer: history::Layer) {
+        if self.page.stream {
+            self.focus(Pane::Tree);
+        }
+        self.focus(Pane::Flow);
+        self.page.history = true;
+        self.page.choice = 0;
+        self.history.select(layer);
     }
 
     fn go_source(&mut self, p: &Pool) {
@@ -394,6 +414,7 @@ impl Screen {
         }
         self.touched = true;
         self.error = None;
+        self.last_click = None;
         if self.menu.is_some() {
             return self.menu_input(p, key);
         }
@@ -421,6 +442,7 @@ impl Screen {
             .map_or(5, |(_, r)| r.height.saturating_sub(2).max(1)) as isize;
         match key.code {
             Char('q') => return false,
+            Char('z') | F(11) => self.maximized = !self.maximized,
             Char(':') | F(2) => self.menu = Some(menu::Menu::default()),
             Char('k') if ctrl => self.menu = Some(menu::Menu::default()),
             Char('?') | F(1) => self.help = Some(0),
@@ -557,7 +579,7 @@ impl Screen {
             Char('o') | Char('v') if !self.page.stream && !self.page.inspecting => {
                 if key.code == Char('v') {
                     self.page.history = true;
-                    self.history.cycle();
+                    self.history.select(self.history.layer.next());
                 } else {
                     self.page.history = !self.page.history;
                 }
@@ -580,6 +602,7 @@ impl Screen {
             Tab | BackTab => {
                 self.cycle(key.code == BackTab || key.modifiers.contains(KeyModifiers::SHIFT))
             }
+            Esc if self.maximized && self.trail.is_empty() => self.maximized = false,
             Esc | Backspace => self.back(),
             Enter => self.enter(p),
             Home => self.move_in(p, focus, isize::MIN),
@@ -678,6 +701,28 @@ impl Screen {
         let before = self.page.focus;
         self.error = None;
         self.touched = true;
+        if matches!(event.kind, Down(MouseButton::Left)) {
+            if let Some(action @ (Action::Select(..) | Action::Focus(_))) = hit {
+                // Never apply a second click to a different published row.
+                if self.last_click.is_some_and(|(last, cut, at)| {
+                    last == action
+                        && cut == self.painted
+                        && at.elapsed() < std::time::Duration::from_millis(400)
+                }) {
+                    return key(
+                        self,
+                        if matches!(action, Action::Focus(_)) {
+                            KeyCode::Char('z')
+                        } else {
+                            KeyCode::Enter
+                        },
+                    );
+                }
+                self.last_click = Some((action, self.painted, std::time::Instant::now()));
+            } else {
+                self.last_click = None;
+            }
+        }
         match event.kind {
             Down(MouseButton::Right) => return key(self, KeyCode::Esc),
             Down(MouseButton::Left) => match hit {
@@ -698,12 +743,20 @@ impl Screen {
                     self.page.card.bit = bit;
                 }
                 Some(Action::Query(filter)) => {
-                    self.submit(p, filter.into()).unwrap();
+                    self.preset(p, filter);
                 }
+                Some(Action::Layer(layer)) => self.layer(layer),
                 Some(Action::Find) => {
                     return self.input(p, KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
                 }
                 Some(Action::Open(id)) => self.open(id, 0),
+                Some(Action::Field(id, name)) => {
+                    if let Some(field) = detail::fields(p, id).iter().position(|f| f.key == name) {
+                        self.open(id, 0);
+                        self.focus(Pane::Fields);
+                        self.page.card.field = Some(field);
+                    }
+                }
                 Some(Action::Choose(_)) => {}
                 Some(Action::Follow(i)) => {
                     if let Some(h) = self

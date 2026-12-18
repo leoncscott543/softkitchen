@@ -120,6 +120,13 @@ impl Screen {
 
     pub(super) fn tree_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
         let n = self.tree.len();
+        let metadata = if a.width >= 90 {
+            58
+        } else if a.width >= 66 {
+            40
+        } else {
+            0
+        };
         self.title(buf, a, Pane::Tree, "FILES", "");
         self.bind(part(row(a, 0), 2, 5), Action::Find);
         if a.width >= 20 {
@@ -129,18 +136,35 @@ impl Screen {
             if a.width >= 15 {
                 self.button(
                     buf,
-                    part(row(a, 0), a.width - x, 3),
+                    part(
+                        row(a, 0),
+                        if metadata > 0 { 21 - x } else { a.width - x },
+                        3,
+                    ),
                     label,
                     QUIET,
                     Action::Key(Char(k)),
                 );
             }
         }
+        if metadata > 0 {
+            let r = rest(row(a, 0), a.width - metadata);
+            put(buf, r, "TYPE", QUIET);
+            put(buf, rest(r, 12), "CONTENTS", QUIET);
+            if metadata > 40 {
+                put(buf, rest(r, 28), "OBSERVED", QUIET);
+            }
+            put(buf, rest(r, metadata - 12), "RECORD", QUIET);
+        }
         let pos = self.tree.selected();
         let visible = self.window(buf, a, Pane::Tree, pos, Some(n));
         for (i, index) in visible.enumerate() {
             let (r, ink) = self.item(buf, row(a, 1 + i as u16), Pane::Tree, index, index == pos);
             let entry = self.tree.row(index).unwrap();
+            let folder = entry.directory;
+            let record = entry.id.and_then(|id| p.get(id));
+            let children = entry.children;
+            let r = part(r, 0, r.width.saturating_sub(metadata));
             let levels = (r.width as usize / 4).min(12);
             let guides = entry.guides(levels);
             let guide = if entry.depth > levels {
@@ -169,8 +193,55 @@ impl Screen {
             let area = rest(r, used);
             let text = tail(&label, area.width);
             put(buf, area, text, if missing { WARN } else { ink });
-            if entry.directory {
+            if folder {
                 self.bind(part(r, 0, 2), Action::ToggleTree(index));
+            }
+            if metadata == 0 {
+                continue;
+            }
+            let r = rest(row(a, 1 + i as u16), a.width - metadata);
+            if folder {
+                let label = format!(
+                    "{children} {}",
+                    if children == 1 { "entry" } else { "entries" }
+                );
+                self.button(buf, part(r, 12, 15), &label, ink, Action::ToggleTree(index));
+            }
+            if let Some(record) = record {
+                let id = record.id;
+                self.button(
+                    buf,
+                    part(r, 0, 11),
+                    &view::clean(record.ty),
+                    if missing { WARN } else { QUIET },
+                    Action::Field(id, "type"),
+                );
+                if let Some(span) = record.range.filter(|_| !folder) {
+                    self.button(
+                        buf,
+                        part(r, 12, 15),
+                        &format!("{} B", span.len),
+                        ink,
+                        Action::Field(id, "length"),
+                    );
+                }
+                if metadata > 40 {
+                    let text = format!("+{} ms", record.nanos / 1_000_000);
+                    self.button(
+                        buf,
+                        part(r, 28, 17),
+                        &text,
+                        QUIET,
+                        Action::Field(id, "time ns"),
+                    );
+                }
+                self.button(
+                    buf,
+                    part(r, metadata - 12, 11),
+                    &format!("#{}", id.number()),
+                    FOCUS,
+                    Action::Open(id),
+                );
             }
         }
         if n == 0 {
@@ -369,13 +440,28 @@ impl Screen {
             return;
         }
         let pos = self.page.choice;
-        let title = if history {
+        let tabs = history && a.width >= 47;
+        let title = if tabs {
+            "HISTORY".into()
+        } else if history {
             format!("HISTORY  /  {}", self.history.layer.name())
         } else {
             format!("LINE {}   /   FLOW", self.page.line + 1)
         };
         self.title(buf, a, Pane::Flow, &title, &format!("{n}"));
-        if history {
+        if tabs {
+            use history::Layer::*;
+            let mut x = 11;
+            for layer in [All, Code, Runs, Data] {
+                let label = format!(" {} ", layer.name());
+                let style = if self.history.layer == layer {
+                    bold(FOCUS).bg(SELECT)
+                } else {
+                    Style::default().fg(QUIET)
+                };
+                x += self.button(buf, rest(row(a, 0), x), &label, style, Action::Layer(layer)) + 1;
+            }
+        } else if history {
             self.bind(row(a, 0), Action::Key(Char('v')));
         } else if a.width as usize > title.width() + n.to_string().len() + 16 {
             self.button(

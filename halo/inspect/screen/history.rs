@@ -49,8 +49,11 @@ pub(super) struct History {
 }
 
 impl History {
-    pub fn cycle(&mut self) {
-        self.layer = self.layer.next();
+    pub fn select(&mut self, layer: Layer) {
+        if self.layer == layer {
+            return;
+        }
+        self.layer = layer;
         self.cut = 0;
         self.rows.clear();
     }

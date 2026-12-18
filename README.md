@@ -91,7 +91,7 @@ I want our shared experience of making and using software to be more fun, more c
 
 ## How to get involved
 
-[Try a feature](FEATURES.md) · [Pick an issue](https://github.com/leoncscott543/softkitchen/issues) · [Ship a change](CONTRIBUTING.md)
+[Try a feature](FEATURES.md) · [Pick an issue](https://github.com/leoncscott543/softkitchen/issues) · [Ship a change](CONTRIBUTING.md) · [Agent skills](third_party/README.md)
 
 Read [Project cleanliness](CLEANLINESS.md) for how we organize directories, modules, types, and functions as the kitchen grows.
 
@@ -102,3 +102,5 @@ Try the [kernel smoke test](halo/KERNEL.md#check-the-boundary), or bring a small
 Softkitchen, including Halo, the documentation, and the examples, is available under either the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT), at your option.
 
 SPDX license expression `Apache-2.0 OR MIT`
+
+The optional [Open Factory submodule](third_party/README.md#source-and-updates) retains its upstream license and notices.

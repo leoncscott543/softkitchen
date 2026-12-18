@@ -9,10 +9,10 @@ Choose a small project you trust. Use a throwaway copy for edits and recovery. T
 | [Carry a project to another folder](halo/RELEASE.md#one-project-one-file) | A revision opens in an empty destination. A corrupt document cannot launch the adjacent project. | [History and restore](halo/test_cli.py) · [#1](https://github.com/leoncscott543/softkitchen/issues/1) |
 | Open [the same download](https://github.com/leoncscott543/softkitchen/releases) on another host | The launcher selects the native executable. Each supported build has a separate [kind of evidence](README.md#portability-and-releases). | [Package tests](scripts/test_package.py) · [Android device check](https://github.com/leoncscott543/softkitchen/issues/7) |
 | [Ship one change](CONTRIBUTING.md) | A feature branch and PR lead to a checked merge. A versioned build also gets a verified download. | [Branch tests](scripts/test_kitchen.py) · [Release tests](scripts/test_release.py) · [#2](https://github.com/leoncscott543/softkitchen/issues/2) |
+| [Check one download](.agents/skills/verify-halo/SKILL.md) | The terminal tests drive the selected executable. A successful run leaves a local record of its digest and passing cases. | [Feature checks](.agents/skills/verify-halo/features/README.md) · [Skill tests](scripts/test_skills.py) · [#3](https://github.com/leoncscott543/softkitchen/issues/3) |
 
 ## Questions to try next
 
-* [Can an agent show how it checked a change?](https://github.com/leoncscott543/softkitchen/issues/3)
 * [Which records connect an edit with a compiler's output?](https://github.com/leoncscott543/softkitchen/issues/4)
 * [What can we still explain when a restored project lacks a generated header?](https://github.com/leoncscott543/softkitchen/issues/6)
 

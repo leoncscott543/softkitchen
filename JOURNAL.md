@@ -69,3 +69,9 @@ We want [Hot Skillet alongside the model](hotskillet/RUNTIME.md#while-were-talki
 What does it mean to say a download works? On Windows Arm the native program ran every time. Our download ran twice. On the third try it stopped before it even reached the launcher. Filling out the Windows directory table let the same example start fifteen times in a row.
 
 I want the agent who changes Halo to try the file I'll actually open. [Give the download its own check](halo/ARCHITECTURE.md#replacing-halo-itself), keep the last one around and let me follow either one back to the change that made it.
+
+## 2026-12-18 · What would we borrow from a factory?
+
+I'd like to be able to say “show me how you checked that” and try it myself. We're borrowing [a skills library](third_party/README.md) while we figure out what belongs in Kitchen. One useful idea is to keep the steps for trying each feature right beside the code.
+
+Try [the watch check](.agents/skills/verify-halo/features/watch.md). Break a program while it's running. How do you know the one you can still hear is the one you started? Even a process ID can come around a second time.

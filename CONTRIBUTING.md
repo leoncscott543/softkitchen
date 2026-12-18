@@ -4,6 +4,8 @@ Pick a [feature](FEATURES.md). Describe one thing a person will be able to do an
 
 ## One issue, one owner, one worktree
 
+Agents can use [Kitchen delivery](.agents/skills/kitchen-delivery/SKILL.md) and [Verify Halo](.agents/skills/verify-halo/SKILL.md) directly. [Poteto mode](.agents/skills/poteto-mode/SKILL.md) connects those steps to the optional [Open Factory skills](third_party/README.md). All three guides live in this repository. The commands below work independently of your choice of editor or agent.
+
 Use Python 3.11+, Git 2.38+, stable Rust with Clippy and rustfmt, and a [C compiler](README.md#try-halo). A contributor can use a fork and a normal pull request. The commands that publish work require write access to `leoncscott543/softkitchen` and an existing GitHub sign-in through Git or `gh`. Keep credentials in your credential manager.
 
 From the root of any checkout with these scripts, use **one** of the following ways to start.

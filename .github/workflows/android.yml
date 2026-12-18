@@ -1,11 +1,6 @@
 name: Android release check
 
 on:
-  workflow_call:
-    inputs:
-      tag:
-        required: true
-        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -40,9 +35,6 @@ jobs:
           tag=${TAG:-$(gh api "repos/$repo/releases/latest" --jq .tag_name)}
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$commit" = "$GITHUB_SHA"
-          fi
           dir="$RUNNER_TEMP/release"
           gh release download "$tag" -R "$repo" --dir "$dir" --pattern Halo.exe --pattern SHA256SUMS
           cd "$dir"
@@ -50,6 +42,8 @@ jobs:
           gh attestation verify Halo.exe -R "$repo" --source-digest "$commit" \
             --source-ref refs/heads/main --deny-self-hosted-runners \
             --signer-workflow "$repo/.github/workflows/halo.yml"
+          echo "Verified $tag from $commit"
+          sha256sum Halo.exe
           echo "HALO_TAG=$tag" >> "$GITHUB_ENV"
       - name: Boot a disposable Android image and exercise Halo
         run: bash .github/scripts/android.sh

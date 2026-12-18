@@ -48,10 +48,14 @@ for _ in {1..90}; do
   fi
   sleep 2
 done
-test "$(device shell getprop sys.boot_completed)" = 1
+if [[ $(device shell getprop sys.boot_completed) != 1 ]]; then
+  tail -40 "$RUNNER_TEMP/emulator.log"
+  exit 1
+fi
 test "$(device shell getprop ro.kernel.qemu)" = 1
 test "$(device shell getprop ro.product.cpu.abi)" = x86_64
 test "$(device shell getprop ro.build.version.sdk)" = 34
+echo "Running $HALO_TAG in the Android API 34 x86-64 emulator"
 
 root=/data/local/tmp/halo-check
 device shell "mkdir $root && mkdir $root/sample"
@@ -67,7 +71,8 @@ for rev in 1 2 3; do
   sh "$app" --restore "$doc" "$work/host-$rev" "$rev"
   remote "./halo --restore sample.halo copy-$rev $rev"
   remote "cat copy-$rev/main.py" | cmp - "$work/host-$rev/main.py"
-  remote "test ! -e copy-$rev/.env"
+  remote "test ! -e copy-$rev/.env && test ! -e copy-$rev/.codex-attachments"
+  echo "Revision $rev matches the Linux restore"
 done
 if remote './halo --restore broken.halo refused' > "$work/rejection" 2>&1; then
   echo 'A truncated document unexpectedly restored'
@@ -77,7 +82,7 @@ grep -F 'incomplete .halo' "$work/rejection"
 remote 'test ! -e refused'
 {
   echo "### Halo $HALO_TAG on the Android API 34 x86-64 emulator"
-  echo "Download SHA-256 · \`$(sha256sum "$app" | cut -d' ' -f1)\`"
+  echo "Package SHA-256 · \`$(sha256sum "$app" | cut -d' ' -f1)\`"
   echo
   echo "The extracted native executable inspected C source and launched an NDK-built program from adb shell."
   echo "Three Linux revisions restored byte for byte. The incomplete copy was refused."

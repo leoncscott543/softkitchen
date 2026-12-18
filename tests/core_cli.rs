@@ -483,3 +483,147 @@ fn voices_build() {
     session.quit();
     assert!(session.child.wait().unwrap().success());
 }
+
+fn replay(path: &Path, filter: &str) -> String {
+    let out = Command::new(BIN)
+        .args(["--core", "--open"])
+        .arg(path)
+        .args(["--query", filter])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn frozen_history_is_private_queryable_and_never_clobbers() {
+    let p = Project::new();
+    let exports = Project::new();
+    let image = exports.0.join("dinner today.core.halo");
+    p.put("main.c", b"2+2");
+    p.put("another.c", b"2+2");
+    p.put(".env.local", b"ignored-key-for-proof");
+    let capture = |out: &Path| {
+        Command::new(BIN)
+            .args(["--core", "--once", "--save"])
+            .arg(out)
+            .args(["--query", "kind=gap"])
+            .arg(&p.0)
+            .output()
+            .unwrap()
+    };
+    let output = capture(&image);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let live = String::from_utf8(output.stdout).unwrap();
+    let frozen = replay(&image, "kind=file head");
+    assert!(frozen.starts_with(live.lines().next().unwrap()));
+    assert!(frozen.contains("main.c") && frozen.contains("another.c"));
+    assert!(frozen.contains("2 matches") && frozen.contains("3 B shared payload"));
+    let bytes = fs::read(&image).unwrap();
+    assert!(!bytes.windows(21).any(|s| s == b"ignored-key-for-proof"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(image.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    assert!(!capture(&image).status.success());
+    assert_eq!(fs::read(&image).unwrap(), bytes);
+    for bad in [exports.0.join("bad.halo"), p.0.join("recursive.core.halo")] {
+        assert!(!capture(&bad).status.success());
+        assert!(!bad.exists());
+    }
+    let bad = exports.0.join("broken.core.halo");
+    fs::write(&bad, &bytes[..bytes.len() - 1]).unwrap();
+    for extra in ["--build", "--plain"] {
+        let result = Command::new(BIN)
+            .args(["--core", "--open", extra])
+            .arg(&bad)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn peer_sees_an_immutable_prefix_while_capture_moves_on() {
+    let p = Project::new();
+    let exports = Project::new();
+    let stored = exports.0.join("earlier.core.halo");
+    p.put("first.txt", "earlier");
+    let mut live = Live::new(&p.0, &["--query", "kind=file"]);
+    let row = live.until("first.txt");
+    live.ask("pause", "held at");
+    p.save("second.txt", "later payload");
+    let limit = Instant::now() + Duration::from_secs(10);
+    while !live.ask("stats", " records ").contains("2 files") {
+        assert!(Instant::now() < limit, "writer did not advance while held");
+        thread::sleep(Duration::from_millis(20));
+    }
+    live.ask(&format!("save {}", stored.display()), "saved #");
+    let shared = live.ask("share", "shared through");
+    let path = PathBuf::from(
+        shared
+            .split_once("--open \"")
+            .unwrap()
+            .1
+            .trim_end_matches('"'),
+    );
+    let old = replay(&path, "kind=file");
+    assert!(
+        old.contains("mapped") && old.contains("first.txt") && !old.contains("second.txt"),
+        "{old}"
+    );
+    assert!(old.contains(row.split_whitespace().next().unwrap()));
+    assert!(!replay(&stored, "").contains("second.txt"));
+    #[cfg(target_os = "linux")]
+    {
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        assert!(file.set_len(0).is_err());
+        assert!((&file).write_all(b"overwrite").is_err());
+    }
+    #[cfg(windows)]
+    assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+    live.ask("live", "live");
+    live.until("second.txt");
+    p.save("third.txt", "more");
+    live.until("third.txt");
+    assert_eq!(replay(&path, "kind=file"), old);
+    live.quit();
+    assert!(!path.exists(), "peer rendezvous still exists");
+    assert!(stored.exists());
+}
+
+#[test]
+#[ignore = "requires clang and a native linker"]
+fn sealed_compiler_inspection_survives_reopen() {
+    let p = Project::new();
+    let exports = Project::new();
+    let image = exports.0.join("dinner.core.halo");
+    p.put("main.c", include_bytes!("../halo/fixtures/dinner/main.c"));
+    let out = p.once(&[
+        "--build",
+        "--query",
+        "source=main.c:4",
+        "--save",
+        image.to_str().unwrap(),
+    ]);
+    let opened = replay(&image, "source=main.c:4");
+    assert!(opened.contains("printf"), "{opened}");
+    let entries = |s: &str| {
+        s.lines()
+            .filter(|s| s.starts_with('#'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(entries(&out), entries(&opened));
+}

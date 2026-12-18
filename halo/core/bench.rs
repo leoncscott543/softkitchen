@@ -138,6 +138,7 @@ fn main() {
         put.as_nanos() as f64 / n as f64,
         read.as_nanos() as f64 / n as f64
     );
+    frozen("u8 values", reader.pool(), &query);
     drop((source, reader));
     let mut p = Pool::new().unwrap();
     let n = 100_000;
@@ -196,6 +197,7 @@ fn main() {
         p.posting_bytes(),
         stats.unique_bytes
     );
+    frozen("instructions", &p, &moves);
     drop(p);
     edits();
 }
@@ -220,4 +222,32 @@ fn edits() {
         let q = Query::parse("kind=file head").unwrap();
         assert_eq!(p.count(&q), names.len());
     }
+}
+
+fn frozen(label: &str, p: &Pool, q: &Query) {
+    let mut data = Vec::new();
+    let begin = Instant::now();
+    let stats = p.freeze(&mut data).unwrap();
+    let encode = begin.elapsed();
+    let begin = Instant::now();
+    let view = halo_core::Frozen::open(&data).unwrap();
+    let open = begin.elapsed();
+    assert_eq!(view.count(q), p.count(q));
+    assert_eq!(view.aggregate(q), p.aggregate(q));
+    println!(
+        "{label}: {} rows   {} B active / {} B packed columns   {} B image   {encode:?} encode   {open:?} verify",
+        p.len(),
+        31 * u64::from(p.len()),
+        stats.column_bytes,
+        stats.encoded_bytes
+    );
+    time(&format!("packed count {label}"), 32, 1, |_| {
+        view.count(black_box(q)) as u64
+    });
+    time(&format!("packed IDs {label}"), 20_000, 32, |_| {
+        view.select(black_box(q))
+            .take(32)
+            .map(|id| u64::from(id.number()))
+            .sum()
+    });
 }

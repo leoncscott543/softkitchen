@@ -11,6 +11,7 @@ Choose a small project you trust. Use a throwaway copy for edits and recovery. T
 | [Ship one change](CONTRIBUTING.md) | A feature branch and PR lead to a checked merge. A versioned build also gets a verified download. | [Branch tests](scripts/test_kitchen.py) · [Release tests](scripts/test_release.py) · [#2](https://github.com/leoncscott543/softkitchen/issues/2) |
 | [Check one download](.agents/skills/verify-halo/SKILL.md) | The terminal tests drive the selected executable. A successful run leaves a local record of its digest and passing cases. | [Feature checks](.agents/skills/verify-halo/features/README.md) · [Skill tests](scripts/test_skills.py) · [#3](https://github.com/leoncscott543/softkitchen/issues/3) |
 | [Open a folder](halo/CORE.md) with `halo --core .` and save a file | The stream shows its new bytes. [Build the C example](halo/CORE.md#follow-one-bit) to follow an instruction to source. | [Core terminal checks](tests/core_cli.rs) · [#4](https://github.com/leoncscott543/softkitchen/issues/4) |
+| [Hold a moment](halo/CORE.md#save-one-moment) with `--core --once --save draft.core.halo DIR` | `--core --open draft.core.halo --query "kind=file head"` reads the compressed history with the same IDs. | [Reader and corruption checks](halo/core/frozen/tests.rs) · [#24](https://github.com/leoncscott543/softkitchen/issues/24) |
 
 ## Questions to try next
 

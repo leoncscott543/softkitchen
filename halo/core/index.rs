@@ -111,6 +111,7 @@ impl<'a> Source<'a> {
         Some(self.run.clone())
     }
 
+    #[inline(always)]
     pub fn ids(self) -> impl DoubleEndedIterator<Item = u32> + 'a {
         self.run
             .map(|i| i + 1)

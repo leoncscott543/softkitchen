@@ -157,6 +157,15 @@ impl Page {
     }
 
     #[inline]
+    pub fn tags(&self, i: usize, kind: Option<Kind>, name: Option<u32>, ty: Option<u32>) -> bool {
+        assert!(i < self.len);
+        let p = &*self.data;
+        kind.is_none_or(|k| p.kind.0[i].get() == k)
+            && name.is_none_or(|n| p.name.0[i].get() == n)
+            && ty.is_none_or(|t| p.ty.0[i].get() == t)
+    }
+
+    #[inline]
     pub fn read(&self, i: usize) -> Row {
         assert!(i < self.len);
         let p = &*self.data;

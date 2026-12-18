@@ -154,6 +154,7 @@ impl Keys {
 struct Plan<'a> {
     source: Source<'a>,
     exact: bool,
+    tags_only: bool,
     keys: Keys,
     cut: u32,
 }
@@ -229,9 +230,20 @@ impl Pool {
             && q.contains.is_none()
             && q.evidence.is_none()
             && (q.source.is_none() || cut == self.len);
+        let tags_only = q.contains.is_none()
+            && q.evidence.is_none()
+            && q.relation.is_none()
+            && q.from.is_none()
+            && q.to.is_none()
+            && q.scope.is_none()
+            && q.source.is_none()
+            && q.body.is_none()
+            && q.series.is_none()
+            && !q.head;
         Plan {
             source,
             exact,
+            tags_only,
             keys,
             cut,
         }
@@ -239,7 +251,7 @@ impl Pool {
 
     // An origin can acquire a witness after it was published. Its first
     // matching link fixes when it becomes visible to a historical query.
-    fn witness(&self, origin: u32, line: u32) -> Option<u32> {
+    pub(super) fn witness(&self, origin: u32, line: u32) -> Option<u32> {
         postings(&self.outgoing, origin)
             .iter()
             .copied()
@@ -253,7 +265,7 @@ impl Pool {
             })
     }
 
-    #[inline]
+    #[inline(never)]
     fn matches(&self, q: &Query, plan: &Plan<'_>, n: u32) -> bool {
         let i = (n - 1) as usize;
         let b = self.pages[i / ROWS].batch(1);
@@ -279,23 +291,31 @@ impl Pool {
         versions[..end].last() == Some(&n)
     }
 
+    #[inline(always)]
     fn numbers<'a>(
         &'a self,
         q: &'a Query,
         plan: Plan<'a>,
     ) -> impl DoubleEndedIterator<Item = u32> + 'a {
-        plan.source
-            .clone()
-            .ids()
-            .rev()
-            .filter(move |&n| plan.exact || self.matches(q, &plan, n))
+        plan.source.clone().ids().rev().filter(move |&n| {
+            if plan.exact {
+                return true;
+            }
+            if plan.tags_only {
+                let i = (n - 1) as usize;
+                return self.pages[i / ROWS].tags(i % ROWS, q.kind, plan.keys.name, plan.keys.ty);
+            }
+            self.matches(q, &plan, n)
+        })
     }
 
+    #[inline(always)]
     pub fn select<'a>(&'a self, q: &'a Query) -> impl DoubleEndedIterator<Item = Id> + 'a {
         self.select_at(q, self.len)
     }
 
     /// Hold a view at a revision without cloning its filter strings.
+    #[inline(always)]
     pub fn select_at<'a>(
         &'a self,
         q: &'a Query,
@@ -306,6 +326,7 @@ impl Pool {
     }
 
     /// Page through a selection without moving its historical watermark.
+    #[inline(always)]
     pub fn select_through<'a>(
         &'a self,
         q: &'a Query,
@@ -317,6 +338,7 @@ impl Pool {
 
     /// Deliver a source match exactly once, when its first witness arrives.
     /// All other matches arrive at their own row, in publication order.
+    #[inline(always)]
     pub fn arrivals<'a>(
         &'a self,
         q: &'a Query,
@@ -351,6 +373,7 @@ impl Pool {
         })
     }
 
+    #[inline]
     pub fn count(&self, q: &Query) -> usize {
         let plan = self.plan(q, 0, self.len, self.len);
         if plan.exact {

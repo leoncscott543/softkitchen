@@ -1,5 +1,6 @@
-use super::{Feed, view};
+use super::{Feed, archive, view};
 use halo_core::{Pool, Query, Reader};
+use std::path::Path;
 use std::{
     io::{self, BufRead, Write},
     sync::{atomic::Ordering, mpsc},
@@ -8,7 +9,7 @@ use std::{
 };
 
 const CHUNK: usize = 512;
-const COMMANDS: &str = "find FILTER | count FILTER | measure FILTER | watch FILTER | show ID [OFFSET] | diff ID ID | pause | live | stats | q";
+const COMMANDS: &str = "find FILTER | count FILTER | measure FILTER | watch FILTER | show ID [OFFSET] | diff ID ID | pause | live | stats | save FILE.core.halo | share | q";
 
 fn answer(
     feed: &Feed,
@@ -109,7 +110,15 @@ fn next(p: &Pool, q: &Query, cursor: &mut u32) -> String {
     text
 }
 
-pub(super) fn run(feed: &Feed, index: &mut Reader, once: bool, mut q: Query) -> io::Result<()> {
+pub(super) fn run(
+    feed: &Feed,
+    index: &mut Reader,
+    once: bool,
+    mut q: Query,
+    root: &Path,
+    save: Option<&Path>,
+) -> io::Result<()> {
+    let mut peer = archive::Share::default();
     let mut out = io::BufWriter::new(io::stdout().lock());
     let (send, receive) = mpsc::sync_channel::<String>(32);
     if !once {
@@ -148,8 +157,15 @@ pub(super) fn run(feed: &Feed, index: &mut Reader, once: bool, mut q: Query) -> 
             if matches!(cmd.trim(), "q" | "quit") {
                 return Ok(());
             }
-            let result = answer(feed, p, &cmd, &mut q, &mut cursor, &mut paused)
-                .unwrap_or_else(|e| format!("query error  {}", view::clean(&e)));
+            let cut = if paused { cursor } else { p.len() };
+            let result = if let Some(path) = cmd.trim().strip_prefix("save ") {
+                archive::save(root, Path::new(path.trim()), p, cut).map_err(|e| e.to_string())
+            } else if cmd.trim() == "share" {
+                peer.publish(root, p, cut).map_err(|e| e.to_string())
+            } else {
+                answer(feed, p, &cmd, &mut q, &mut cursor, &mut paused)
+            }
+            .unwrap_or_else(|e| format!("query error  {}", view::clean(&e)));
             writeln!(out, "{result}")?;
             out.flush()?;
         }
@@ -177,6 +193,13 @@ pub(super) fn run(feed: &Feed, index: &mut Reader, once: bool, mut q: Query) -> 
             // services process stop signals and intermediate decoder output.
             thread::park_timeout(Duration::from_millis(50));
         }
+    }
+    if let Some(path) = save.filter(|_| !feed.stopping()) {
+        writeln!(
+            out,
+            "HALO  /  {}",
+            archive::save(root, path, index.pool(), index.pool().len())?
+        )?;
     }
     let summary = view::summary(feed, index.pool());
     writeln!(out, "HALO  /  {summary}")?;

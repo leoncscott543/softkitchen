@@ -211,6 +211,10 @@ impl Arena {
         self.bodies.len()
     }
 
+    pub fn whole(&self, id: u32) -> Bytes {
+        self.view(id, 0, self.bodies[(id - 1) as usize].len)
+    }
+
     pub fn view(&self, id: u32, start: u32, len: u32) -> Bytes {
         let body = self.bodies[(id - 1) as usize].clone();
         debug_assert!(start + len <= body.len);

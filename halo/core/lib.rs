@@ -15,7 +15,9 @@ mod bytes;
 mod code;
 #[allow(unsafe_code)]
 mod columns;
+mod frozen;
 mod live;
+pub use frozen::{Frozen, FrozenBytes, FrozenStats};
 pub use live::{CapturePool, Reader};
 mod index;
 mod query;
@@ -148,6 +150,49 @@ pub struct Record<'a> {
     pub link: Option<Link>,
     pub range: Option<RangeInfo>,
     pub sample: Option<(Id, Value)>,
+}
+
+impl<'a> Record<'a> {
+    fn decode(id: Id, r: Row, name: &'a str, ty: &'a str) -> Self {
+        let local = |number| Id {
+            epoch: id.epoch,
+            number,
+        };
+        let [x, y, z] = r.data;
+        let link = r.relation.map(|relation| Link {
+            from: local(x),
+            to: local(y),
+            relation,
+            scope: (z != 0).then(|| local(z)),
+        });
+        let sample = (r.kind == Kind::Sample).then(|| {
+            let bits = u64::from(y) | (u64::from(z) << 32);
+            (
+                local(x),
+                match ty {
+                    "i64" => Value::I64(bits as i64),
+                    "f64" => Value::F64(f64::from_bits(bits)),
+                    _ => Value::U64(bits),
+                },
+            )
+        });
+        let range = (link.is_none() && sample.is_none() && x != 0).then_some(RangeInfo {
+            body: x,
+            offset: y,
+            len: z,
+        });
+        Record {
+            id,
+            name,
+            kind: r.kind,
+            ty,
+            evidence: r.evidence,
+            nanos: r.nanos,
+            link,
+            range,
+            sample,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -427,40 +472,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
     pub fn get(&self, id: Id) -> Option<Record<'_>> {
         let r = self.row(self.check(id).ok()?);
         let ty = self.word(r.ty)?;
-        let [x, y, z] = r.data;
-        let link = r.relation.map(|relation| Link {
-            from: self.local(x),
-            to: self.local(y),
-            relation,
-            scope: self.id(z),
-        });
-        let sample = (r.kind == Kind::Sample).then(|| {
-            let bits = u64::from(y) | (u64::from(z) << 32);
-            (
-                self.local(x),
-                match ty {
-                    "i64" => Value::I64(bits as i64),
-                    "f64" => Value::F64(f64::from_bits(bits)),
-                    _ => Value::U64(bits),
-                },
-            )
-        });
-        let range = (link.is_none() && sample.is_none() && x != 0).then_some(RangeInfo {
-            body: x,
-            offset: y,
-            len: z,
-        });
-        Some(Record {
-            id,
-            name: self.word(r.name)?,
-            kind: r.kind,
-            ty,
-            evidence: r.evidence,
-            nanos: r.nanos,
-            link,
-            range,
-            sample,
-        })
+        Some(Record::decode(id, r, self.word(r.name)?, ty))
     }
 
     pub fn bytes(&self, id: Id) -> Option<Bytes> {

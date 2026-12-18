@@ -110,6 +110,25 @@ Spaces combine conditions. An unkeyed term searches for a case-sensitive substri
 
 A file observation, instruction or measurement has its own ID. Each connection gets an ID of its own with endpoints, role, optional scope and evidence. Forward and reverse indexes return the same claim. `observed` records an observation. `declared` records an assertion such as a compiler dependency. `derived` records a calculation or interpretation. `unknown` marks a gap. A timestamp measures elapsed time since this pool opened. It cannot establish when someone edited a file.
 
+## Save one moment
+
+From the repository root with Clang available, choose a new filename outside the fixture.
+
+```sh
+halo --core --once --build --query "source=main.c:4" --save dinner.core.halo halo/fixtures/dinner
+halo --core --open dinner.core.halo --query "source=main.c:4"
+```
+
+Compare the IDs, elapsed times, operands and bits. The second command needs no compiler or project directory. Try it again with `--query "kind=field"` or `--query "head at=5"`. A second save to the same file fails. A truncated file fails before any rows are printed.
+
+**A filter controls what you see. Saving includes the entire observed history through that moment.** The file can contain private sources, old versions, compiler commands, paths and diagnostics, including files since removed from the project. Keep it local. Choose a private directory. The checksum detects damage. It provides neither authentication nor encryption. This format is independent of the supervisor's restorable project document.
+
+In `--core --plain`, try `pause`, edit a file, then type `save path with spaces.core.halo`. Paths here are literal, without shell quotes. The new edit stays out of the held export. Type `live` to catch up. Encoding and disk I/O occupy that terminal reader. Capture keeps working.
+
+On Linux or Windows, `share` prints a second terminal command for a read-only view at the same boundary. Each share replaces the previous rendezvous. Exit with `q` to retire it. A peer that already opened the bytes can finish reading. Linux uses a sealed memory file and requires access to the owner's process file descriptors. Windows uses a temporary file that the system deletes on close. Keep the temporary directory private. A crash during initial creation could leave a file there. Ordinary Windows snapshots and sealed Linux shares are mapped. On other opens Halo reads into one owned buffer to protect readers from concurrent file truncation. No network service is involved.
+
+See [the file layout and ownership rules](core/frozen/README.md).
+
 ## Memory and limits
 
 - [Immutable blocks](core/bytes.rs) hold up to 64 KiB. One directory indexes whole bodies and individual blocks. A SHA-256 match selects a candidate for byte comparison. When a complete file also appears as a block of another file, both can use the very same bytes. Ranges share storage with the parent and may span blocks. `Prepared::shared` can adopt an exact-size allocation when every block is new. For a partial repeat, keep the missing blocks separately so a short edit cannot pin a second copy of the file. `Bytes::contiguous()` borrows one slice when possible. `chunks()` always borrows. A lease keeps its bytes alive. Bit zero is the low bit of byte zero.

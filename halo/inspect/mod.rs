@@ -1,5 +1,6 @@
 //! Writers share a publication order. Terminal work owns its own cursor and
 //! posting lists. Its only connection to capture is immutable page leases.
+mod archive;
 mod capture;
 mod plain;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -26,6 +27,8 @@ pub struct Options {
     pub build: bool,
     pub plain: bool,
     pub filter: String,
+    pub open: bool,
+    pub save: Option<PathBuf>,
 }
 
 struct Feed {
@@ -107,6 +110,11 @@ impl Feed {
 }
 
 pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String> {
+    if opts.open {
+        let filter = Query::parse(&opts.filter)?;
+        archive::open(&root, &filter).map_err(|e| e.to_string())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if !root.is_dir() {
         return Err("Choose a project directory for --core.".into());
     }
@@ -149,7 +157,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
                 unreachable!()
             }
         } else {
-            plain::run(&feed, &mut index, once, filter)
+            plain::run(&feed, &mut index, once, filter, &root, opts.save.as_deref())
         };
         drop(stop);
         let ok = worker.join().map_err(|_| "data producer panicked")??;

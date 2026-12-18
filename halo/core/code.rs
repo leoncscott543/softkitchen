@@ -14,9 +14,9 @@ pub(super) struct Code {
 // A run starts at an instruction ID. Links and unrelated records may intervene.
 #[derive(Clone, Copy)]
 pub(super) struct Run {
-    first: u32,
-    space: u32,
-    address: u64,
+    pub(super) first: u32,
+    pub(super) space: u32,
+    pub(super) address: u64,
 }
 
 #[derive(Default)]

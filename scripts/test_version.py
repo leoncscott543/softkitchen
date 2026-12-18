@@ -46,6 +46,11 @@ class VersionTest(unittest.TestCase):
             lock.write_bytes(b"[[package]]\r\n" + pkg + dep)
             Path("halo").mkdir()
             Path("halo/cli.rs").write_text("fn main() {}")
+            lab = Path("halo/lab/Cargo.lock")
+            lab.parent.mkdir()
+            lab_data = (b'[[package]]\nname = "lab"\nversion = "0.1.9"\n'
+                        b'[[package]]\n' + pkg.replace(b"\r\n", b"\n"))
+            lab.write_bytes(lab_data)
             Path("scripts").mkdir()
             Path("scripts/release.py").touch()
             git("add", "Cargo.toml", "Cargo.lock", "halo", "scripts")
@@ -54,24 +59,53 @@ class VersionTest(unittest.TestCase):
             git("mv", "halo/cli.rs", "retired.txt")
             git("commit", "-qm", "Remove a product input")
             args = [sys.executable, str(script), "prepare", "--base", base]
+            lab.write_bytes(lab_data + b"# unfinished\n")
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            self.assertTrue(manifest.read_bytes().endswith(pkg))
+            self.assertTrue(lab.read_bytes().endswith(b"# unfinished\n"))
+            lab.write_bytes(lab_data)
             subprocess.run(args, check=True, capture_output=True)
             self.assertIn(b'version = "0.1.10"\r\n', manifest.read_bytes())
             self.assertTrue(lock.read_bytes().endswith(dep))
+            self.assertEqual(lab.read_bytes(), lab_data.replace(
+                b'"softkitchen-halo"\nversion = "0.1.9"', b'"softkitchen-halo"\nversion = "0.1.10"'))
             git("commit", "-qam", "Version")
             subprocess.run(args, check=True, capture_output=True)
             self.assertFalse(version.git("status", "--porcelain"))
             result = subprocess.check_output([sys.executable, str(script), "plan", "--base", base],
                                              text=True)
             self.assertEqual(result.splitlines(), ["full=true", "publish=true", "tag=v0.1.10"])
+            lab.write_bytes(lab_data)
+            with self.assertRaisesRegex(ValueError, "halo/lab/Cargo.lock"):
+                version.checked_files()
 
     def test_mismatched_lock_keeps_manifest_intact(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            version.git("init", "-q")
             old = '[package]\nname = "halo"\nversion = "0.1.0"\n'
             Path("Cargo.toml").write_text(old)
             Path("Cargo.lock").write_text("version = 4")
             with self.assertRaises(ValueError):
                 version.prepare((0, 1, 0), {"halo.sh"})
             self.assertEqual(Path("Cargo.toml").read_text(), old)
+
+    def test_tracked_lab_must_match_and_a_private_lab_stays_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            version.git("init", "-q")
+            package = b'name = "halo"\nversion = "0.1.0"\n'
+            manifest, lock, lab = map(Path, ("Cargo.toml", "Cargo.lock", "halo/lab/Cargo.lock"))
+            manifest.write_bytes(b"[package]\n" + package)
+            lock.write_bytes(b"[[package]]\n" + package)
+            lab.parent.mkdir(parents=True)
+            lab.write_bytes(b"[[package]]\n" + package.replace(b"0.1.0", b"0.0.9"))
+            original = {p: p.read_bytes() for p in (manifest, lock, lab)}
+            version.git("add", "--", lab.as_posix())
+            with self.assertRaisesRegex(ValueError, "halo/lab/Cargo.lock"):
+                version.prepare((0, 1, 0), {"halo.sh"})
+            self.assertEqual(original, {p: p.read_bytes() for p in original})
+            version.git("rm", "--cached", "--", lab.as_posix())
+            self.assertEqual(version.prepare((0, 1, 0), {"halo.sh"}), ["Cargo.toml", "Cargo.lock"])
+            self.assertEqual(lab.read_bytes(), original[lab])
 
 
 if __name__ == "__main__":

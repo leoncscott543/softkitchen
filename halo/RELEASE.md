@@ -48,6 +48,8 @@ Use `--` to pass arguments. Use `--once` for interactive input and the program's
 
 ## What travels with you
 
+An agent can keep files in `.codex-attachments` inside your project. Halo skips those folders when watching a project, inspecting it in Core and saving new revisions. Older documents can still contain those files and restore them. Keep an old document private even after adding a new revision.
+
 The document holds source revisions, including regular files in the watched tree. Identical content is stored once. Each revision can contain up to 50,000 files and 128 MiB. The store is local and unencrypted. It skips links, common generated directories, version control metadata, other Halo documents and some private files such as `.env` and private keys. It does not apply every ignore rule or detect every secret. Treat the entire history as private.
 
 A saved launch means a process started. It can still fail. Halo polls for stable changes, so transient edits and some rewrites that preserve file metadata can be missed. External tools, process memory, installed packages, file permissions and every individual CPU instruction are outside this snapshot.

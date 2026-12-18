@@ -186,7 +186,7 @@ impl Screen {
                 ""
             };
             let label = if entry.path == "." {
-                "project".into()
+                self.project.clone()
             } else {
                 view::clean(entry.path.rsplit('/').next().unwrap())
             };
@@ -474,12 +474,15 @@ impl Screen {
             );
         }
         if n == 0 {
-            put(
-                buf,
-                rest(row(a, 2.min(a.height - 1)), 2),
-                "No matching events",
-                QUIET,
-            );
+            use history::Layer;
+            let message = match self.history.layer {
+                Layer::All if self.held.is_some() => "No events at this point",
+                Layer::All => "Save a file here to begin",
+                Layer::Code => "No code mapped here",
+                Layer::Runs => "No reported executions",
+                Layer::Data => "No recorded values",
+            };
+            put(buf, rest(row(a, 2.min(a.height - 1)), 2), message, QUIET);
             self.button(
                 buf,
                 rest(row(a, 4), 2),

@@ -11,6 +11,10 @@ pub(super) struct Prompt {
     pub caret: usize,
     pub selected: usize,
     pub suggestions: Vec<Id>,
+    // Arrowing into a preview fixes the rows under the cursor until the
+    // next edit. The main reader can continue to advance in the meantime.
+    pub bound: Option<u32>,
+    pub hint: String,
 }
 
 impl Prompt {
@@ -59,7 +63,34 @@ impl Prompt {
     fn search(&mut self, p: &Pool, cut: u32) {
         self.suggestions.clear();
         self.selected = 0;
+        self.bound = None;
+        self.hint.clear();
         if !self.path {
+            if self.text.is_empty() {
+                self.hint =
+                    "Filter  kind=file head   source=main.c:4   type=execution    Jump  #17@1.3"
+                        .into();
+            } else if self.text.starts_with('#') {
+                if let Some((id, _, _)) = view::point(p, &self.text, cut) {
+                    self.suggestions.push(id);
+                    self.hint = "Enter  inspect this location".into();
+                } else {
+                    self.hint = "Jump  #ID   #ID@byte.bit   #image+hex".into();
+                }
+            } else {
+                match Query::parse(&self.text) {
+                    Ok(q) => {
+                        self.suggestions.extend(p.select_at(&q, cut).take(4));
+                        self.hint = if self.suggestions.is_empty() {
+                            "No matches here   Enter  watch this filter"
+                        } else {
+                            "Recent matches    Enter  filter    ↑ ↓  choose a record"
+                        }
+                        .into();
+                    }
+                    Err(e) => self.hint = view::clean(&e),
+                }
+            }
             return;
         }
         let (name, _) = location(&self.text);
@@ -82,7 +113,11 @@ impl Prompt {
     }
 
     pub(super) fn refresh(&mut self, p: &Pool, cut: u32) {
+        if self.bound.is_some() {
+            return;
+        }
         if !self.path {
+            self.search(p, cut);
             return;
         }
         let choice = self
@@ -142,19 +177,34 @@ impl Screen {
                 let result = if prompt.path {
                     self.jump(p, &prompt)
                 } else {
-                    self.submit(p, prompt.text.clone())
+                    self.submit(p, prompt.text.clone()).map(|()| {
+                        if let Some(at) = prompt.bound {
+                            self.held = Some(at);
+                            self.page.position = prompt.selected.saturating_sub(1);
+                        }
+                    })
                 };
                 match result {
                     Ok(()) => return,
                     Err(e) => self.error = Some(e),
                 }
             }
-            Up | Down | Tab => {
-                prompt.selected = input::moved(
-                    prompt.selected,
-                    if key.code == Up { -1 } else { 1 },
-                    prompt.suggestions.len(),
-                );
+            Up | Down | Tab | BackTab => {
+                if prompt.text.starts_with('#') && !prompt.path {
+                    self.edit = Some(prompt);
+                    return;
+                }
+                let backward = matches!(key.code, Up | BackTab);
+                let n = prompt.suggestions.len() + usize::from(!prompt.path);
+                prompt.selected = input::moved(prompt.selected, if backward { -1 } else { 1 }, n);
+                if !prompt.path {
+                    if prompt.selected > 0 {
+                        prompt.bound.get_or_insert(self.painted);
+                        prompt.hint = "Enter  go to this record    Esc  cancel".into();
+                    } else {
+                        prompt.search(p, self.painted);
+                    }
+                }
             }
             _ => {
                 let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);

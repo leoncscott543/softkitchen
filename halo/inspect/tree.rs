@@ -174,15 +174,15 @@ impl Tree {
         let wanted = target.or(prior.as_deref()).unwrap_or(".");
         self.visible.clear();
         self.cursor = 0;
-        let Some((root, _)) = self.paths.get_key_value(".") else {
+        let Some((root, entry)) = self.paths.get_key_value(".") else {
             return;
         };
         let limit = self.limit.unwrap_or(usize::MAX);
-        let mut pending = vec![(root, 0, true)];
-        while let Some((path, parent, last)) = pending.pop() {
+        let mut pending = vec![(root, entry, 0, true)];
+        let mut folders = Vec::new();
+        while let Some((path, entry, parent, last)) = pending.pop() {
             let index = self.visible.len();
             let depth = self.visible.get(parent).map_or(0, |r| r.depth + 1);
-            let entry = &self.paths[path];
             let directory = entry.directory || !entry.children.is_empty();
             let open = directory && self.branches.get(path).copied().unwrap_or(depth < limit);
             if wanted
@@ -200,8 +200,21 @@ impl Tree {
                 open,
             });
             if open {
-                for (n, child) in entry.children.iter().rev().enumerate() {
-                    pending.push((child, index, n == 0));
+                // Visit folders first, preserving the sorted order within
+                // both groups. Resolve each child once on the way down.
+                let start = pending.len();
+                for child in entry.children.iter().rev() {
+                    let node = &self.paths[child];
+                    let group = if node.directory || !node.children.is_empty() {
+                        &mut folders
+                    } else {
+                        &mut pending
+                    };
+                    group.push((child, node, index, false));
+                }
+                pending.append(&mut folders);
+                if let Some((_, _, _, last)) = pending.get_mut(start) {
+                    *last = true;
                 }
             }
         }
@@ -227,6 +240,13 @@ impl Tree {
 
     pub(super) fn selected(&self) -> usize {
         self.cursor
+    }
+
+    pub(super) fn parent_index(&self, index: usize) -> Option<usize> {
+        self.visible
+            .get(index)
+            .filter(|row| row.depth > 0)
+            .map(|row| row.parent)
     }
 
     pub(super) fn select(&mut self, index: usize) {
@@ -373,7 +393,7 @@ mod tests {
         tree.sync(&p, p.len());
         assert_eq!(current(&tree).path, "src");
         assert!(!tree.reveal("src/a.c"));
-        assert_eq!(paths(&tree), [".", "README", "src", "src/a.c.bak"]);
+        assert_eq!(paths(&tree), [".", "src", "src/a.c.bak", "README"]);
     }
 
     #[test]

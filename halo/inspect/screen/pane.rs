@@ -92,7 +92,11 @@ pub(super) const HELP: &[&str] = &[
     "  i   g              Inspect file or row   go to exact source",
     "  c   l   Enter      Open claim   select links   follow target",
     "  d                  Follow the shown input or output",
+    "  ,  .   F9  F10     Previous or next reported opcode",
+    "  r                  Replay from here at 2 steps/s or pause",
     "  f                  Core fields and their encoded bytes",
+    "  x                  Search by the selected field",
+    "  u                  Inspect header totals and memory in bytes",
     "  b   ← →   [ ]      Bytes   step byte   move bit cursor",
     "  Ctrl ← →           Skip 16 bytes   bit zero is the low bit",
     "  p                  Pin / clear a decoded instruction",
@@ -179,8 +183,14 @@ impl Screen {
         let mut x = self.button(buf, r, start, bold(TEXT), Action::Key(Char(':')));
         let held = self.held.is_some() || self.page.query.at.is_some();
         let tone = if held { WARN } else { LIVE };
-        let mode = if held { "■ HOLD" } else { "● LIVE" };
-        x += self.button(buf, rest(r, x), mode, bold(tone), Action::Key(Char(' '))) + 2;
+        let (mode, key) = if self.next_step.is_some() {
+            ("▶ PLAY", 'r')
+        } else if held {
+            ("■ HOLD", ' ')
+        } else {
+            ("● LIVE", ' ')
+        };
+        x += self.button(buf, rest(r, x), mode, bold(tone), Action::Key(Char(key))) + 2;
         if held {
             x += put(
                 buf,
@@ -189,9 +199,10 @@ impl Screen {
                 WARN,
             );
         }
+        let rows = view::noun(s.rows as usize, "row", "rows");
         let numbers = if w >= 96 {
             format!(
-                "{:>8} rows   {:>6} {:<5}  {:>7} KiB  ",
+                "{:>8} {rows:<4}   {:>6} {:<5}  {:>7} KiB  ",
                 s.rows,
                 p.stats().files,
                 if p.stats().files == 1 {
@@ -202,7 +213,7 @@ impl Screen {
                 p.stats().unique_bytes.div_ceil(1024)
             )
         } else if w >= 64 {
-            format!("{:>8} rows  ", s.rows)
+            format!("{:>8} {rows:<4}  ", s.rows)
         } else {
             String::new()
         };
@@ -242,7 +253,7 @@ impl Screen {
             put(buf, published, numbers, QUIET);
             self.bind(part(published, 0, 13), Action::Query(""));
             self.bind(part(published, 13, 14), Action::Query("kind=file head"));
-            self.bind(rest(published, 27), Action::Key(Char(':')));
+            self.bind(rest(published, 27), Action::Key(Char('u')));
         }
         let r = row(a, 1);
         let mut x = 1;
@@ -307,7 +318,11 @@ impl Screen {
                 .document
                 .as_ref()
                 .map_or(self.path(), |d| p.get(d.id).unwrap().name);
-            let label = view::clean(path).replace('/', " › ");
+            let label = if path == "." {
+                self.project.clone()
+            } else {
+                view::clean(path).replace('/', " › ")
+            };
             if self.document.is_some() && !self.page.history {
                 format!("{label}:{}", self.page.line + 1)
             } else {
@@ -343,10 +358,26 @@ impl Screen {
                 Action::Find
             },
         );
-        let connection = rest(r, used);
-        if self.menu.is_none() && self.help.is_none() {
-            self.motion.route_area = connection;
+        // Only route ancestors of the path actually visible in the tree.
+        // A historical visit can point at a file that no longer exists.
+        if !self.page.stream && self.page.exact.is_none() && self.path().contains('/') {
+            let hidden = crumb.width().saturating_sub(used as usize);
+            let mut child = self.tree.selected();
+            while let Some(parent) = self.tree.parent_index(child).filter(|&i| i > 0) {
+                let path = self.tree.row(parent).unwrap().path;
+                let end = view::clean(path).replace('/', " › ").width();
+                let len = view::clean(path.rsplit('/').next().unwrap()).width();
+                if end < hidden + len + usize::from(hidden > 0) {
+                    break;
+                }
+                self.bind(
+                    part(r, (end - hidden - len) as u16, len as u16),
+                    Action::Select(Pane::Tree, parent),
+                );
+                child = parent;
+            }
         }
+        let connection = rest(r, used);
         self.route(buf, p, connection);
         published
     }
@@ -362,6 +393,9 @@ impl Screen {
         let Some(byte) = b.byte(card.byte) else {
             return;
         };
+        if self.menu.is_none() && self.help.is_none() && self.edit.is_none() && !self.usage.open {
+            self.motion.route_area = r;
+        }
         let mut x = 0;
         if !self.page.stream && !self.page.inspecting {
             if let Some((_, Some(edge))) = self.witness(p) {
@@ -421,7 +455,15 @@ impl Screen {
     fn footer(&mut self, buf: &mut Buffer) {
         let a = buf.area;
         let r = row(a, a.height - 1);
-        if self.menu.is_some() {
+        if self.usage.open {
+            self.button(buf, r, " Esc close ", FOCUS, Action::Key(KeyCode::Esc));
+            put(
+                buf,
+                rest(r, 13),
+                "↑ ↓ counter    ← → byte    [ ] bit",
+                QUIET,
+            );
+        } else if self.menu.is_some() {
             self.button(
                 buf,
                 r,
@@ -656,7 +698,13 @@ impl Screen {
             put(buf, row(a, y), &rule, RULE);
         }
         let body = Rect::new(0, 3, w, h - 5);
-        if self.menu.is_some() {
+        if !self.usage.open {
+            self.usage.totals = detail::totals(p, state.excluded, state.lost, state.retries);
+            self.usage.through = state.rows;
+        }
+        if self.usage.open {
+            self.totals(buf, body);
+        } else if self.menu.is_some() {
             self.actions(buf, p, body);
         } else if let Some(scroll) = self.help {
             let values = format!(
@@ -709,8 +757,24 @@ impl Screen {
         self.footer(buf);
         if let Some(edit) = &self.edit {
             self.hits.clear();
-            let n = (edit.suggestions.len() as u16).min(body.height);
-            let top = (edit.selected + 1).saturating_sub(n as usize);
+            let heading = u16::from(!edit.hint.is_empty() && body.height >= 3);
+            let n = (edit.suggestions.len() as u16).min(body.height - heading);
+            let choice = if edit.path || edit.text.starts_with('#') {
+                Some(edit.selected)
+            } else {
+                edit.selected.checked_sub(1)
+            };
+            let top = (choice.unwrap_or(0) + 1).saturating_sub(n as usize);
+            if heading != 0 {
+                let r = row(a, h - 3 - n);
+                put(buf, r, " ".repeat(w as usize), Style::default().bg(TRACE));
+                put(
+                    buf,
+                    rest(r, 2),
+                    &edit.hint,
+                    Style::default().fg(FOCUS).bg(TRACE),
+                );
+            }
             for (i, &id) in edit
                 .suggestions
                 .iter()
@@ -719,7 +783,8 @@ impl Screen {
                 .enumerate()
             {
                 let r = row(a, h - 2 - n + i as u16);
-                let style = if top + i == edit.selected {
+                let selected = Some(top + i) == choice;
+                let style = if selected {
                     bold(FOCUS).bg(SELECT)
                 } else {
                     Style::default().fg(TEXT).bg(BASE)
@@ -727,8 +792,17 @@ impl Screen {
                 put(buf, r, " ".repeat(w as usize), style);
                 let text = format!(
                     " {} {}",
-                    if top + i == edit.selected { "›" } else { " " },
-                    tail(&view::clean(p.get(id).unwrap().name), w - 3)
+                    if selected { "›" } else { " " },
+                    if edit.path {
+                        tail(&view::clean(p.get(id).unwrap().name), w - 3)
+                    } else {
+                        format!(
+                            "#{:<7} {:<9} {}",
+                            id.number(),
+                            rows::tag(p, id),
+                            rows::caption(p, id)
+                        )
+                    }
                 );
                 put(buf, r, text, style);
                 self.hits.push((r, Action::Open(id)));

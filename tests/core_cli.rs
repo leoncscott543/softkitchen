@@ -510,6 +510,9 @@ fn navigate_an_appending_trace_from_a_line_to_a_bit_and_back() {
     session.ask(&format!("show {id}@0.2"), "byte 0   bit 2 = 1");
     session.ask(&format!("show {id}@2.0"), "no such record");
     session.ask(&format!("fields {id} 0 0"), "0x");
+    session.until("find body=");
+    let files = session.ask("stats bits", "files ");
+    assert!(files.contains("00000001 00000000"), "{files}");
     session.ask(&format!("links {id}"), "input x [#");
     session.ask("count type=execution", "1 match through");
     session.ask("live", "live");

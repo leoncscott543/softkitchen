@@ -24,6 +24,7 @@ pub(super) enum Action {
     Query(&'static str),
     Find,
     Choose(usize),
+    Counter(usize),
     Layer(history::Layer),
     Open(Id),
     Field(Id, &'static str),
@@ -41,7 +42,7 @@ impl Screen {
         self.held.get_or_insert(self.painted);
     }
 
-    fn push(&mut self) {
+    pub(super) fn push(&mut self) {
         self.hold();
         self.trail.push(self.page.clone());
     }
@@ -83,6 +84,7 @@ impl Screen {
                 .join(" ");
         }
         self.page.exact = None;
+        self.page.stepping = false;
         self.page.inspecting = false;
         self.page.position = 0;
         if self.history_visible() {
@@ -237,21 +239,44 @@ impl Screen {
             return;
         };
         self.push();
+        self.visit_source(p, id, file, offset, false);
+    }
+
+    pub(super) fn visit_source(
+        &mut self,
+        p: &Pool,
+        id: Id,
+        file: Id,
+        offset: usize,
+        stepping: bool,
+    ) {
+        let same = self.document.as_ref().is_some_and(|d| d.id == file);
+        let keep = same && stepping && self.page.stepping;
         self.page = Page {
             exact: Some(file),
-            focus: Pane::Source,
+            stepping,
+            focus: if stepping { Pane::Flow } else { Pane::Source },
+            line: if same { self.page.line } else { 0 },
+            tops: if keep {
+                self.page.tops
+            } else {
+                Default::default()
+            },
             ..Page::default()
         };
         self.source(p);
         self.page.line = self.document.as_mut().unwrap().index_at(offset);
         self.source(p);
+        let is_data = p.get(id).unwrap().kind == Kind::Data;
         self.page.choice = self
             .matches
             .iter()
             .position(|w| {
                 w.target == id
                     || w.claim == Some(id)
-                    || rows::transfer(p, w.target, self.painted).is_some_and(|(data, _)| data == id)
+                    || (is_data
+                        && rows::transfer(p, w.target, self.painted)
+                            .is_some_and(|(data, _)| data == id))
             })
             .unwrap_or(0);
     }
@@ -414,9 +439,15 @@ impl Screen {
         if ctrl && key.code == Char('c') {
             return false;
         }
+        if key.code != Char('r') {
+            self.next_step = None;
+        }
         self.touched = true;
         self.error = None;
         self.last_click = None;
+        if self.usage.open {
+            return self.usage.input(key.code);
+        }
         if self.menu.is_some() {
             return self.menu_input(p, key);
         }
@@ -444,6 +475,18 @@ impl Screen {
             .map_or(5, |(_, r)| r.height.saturating_sub(2).max(1)) as isize;
         match key.code {
             Char('q') => return false,
+            Char('u') => self.usage.open = true,
+            Char('x') => {
+                let card = self.page.card;
+                if let Some(filter) = card
+                    .id
+                    .and_then(|id| detail::fields(p, id).get(card.field?)?.filter())
+                {
+                    self.edit = Some(prompt::Prompt::start(filter, false, p, self.painted));
+                } else {
+                    self.error = Some("choose a searchable field with f".into());
+                }
+            }
             Char('z') | F(11) => self.maximized = !self.maximized,
             Char(':') | F(2) => self.menu = Some(menu::Menu::default()),
             Char('k') if ctrl => self.menu = Some(menu::Menu::default()),
@@ -491,7 +534,12 @@ impl Screen {
                     self.painted,
                 ))
             }
-            Char('/') => self.edit = Some(prompt::Prompt::default()),
+            Char('/') => {
+                self.edit = Some(prompt::Prompt::start(String::new(), false, p, self.painted))
+            }
+            Char('r') => self.play(p),
+            Char(',') | F(9) => self.step(p, false),
+            Char('.') | F(10) => self.step(p, true),
             Char(' ') if self.held.is_none() && self.page.query.at.is_none() => self.hold(),
             Char(' ') | End => self.resume(),
             Char('p') => {
@@ -663,6 +711,26 @@ impl Screen {
             return true;
         }
         let key = |s: &mut Screen, code| s.input(p, KeyEvent::new(code, KeyModifiers::NONE));
+        if self.usage.open {
+            return match event.kind {
+                ScrollUp => key(self, KeyCode::Up),
+                ScrollDown => key(self, KeyCode::Down),
+                Down(MouseButton::Left) | Drag(MouseButton::Left) => {
+                    match hit {
+                        Some(Action::Counter(n)) => self.usage.selected = n,
+                        Some(Action::Bit(byte, bit)) => {
+                            self.usage.byte = byte;
+                            self.usage.bit = bit;
+                        }
+                        Some(Action::Key(code)) => return key(self, code),
+                        _ => {}
+                    }
+                    true
+                }
+                Down(_) => key(self, KeyCode::Esc),
+                _ => true,
+            };
+        }
         if self.menu.is_some() {
             return match event.kind {
                 ScrollUp => key(self, KeyCode::Up),
@@ -684,14 +752,19 @@ impl Screen {
                 {
                     if let Some(Action::Open(id)) = hit {
                         if let Some(prompt) = &mut self.edit {
-                            let suffix = prompt
-                                .text
-                                .rsplit_once(':')
-                                .filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
-                                .map_or(String::new(), |(_, n)| format!(":{n}"));
-                            prompt.text = format!("{}{suffix}", p.get(id).unwrap().name);
-                            prompt.selected = 0;
-                            prompt.caret = prompt.text.len();
+                            if prompt.path {
+                                let suffix = super::super::location(&prompt.text)
+                                    .1
+                                    .map_or(String::new(), |n| format!(":{n}"));
+                                prompt.text = format!("{}{suffix}", p.get(id).unwrap().name);
+                                prompt.selected = 0;
+                                prompt.caret = prompt.text.len();
+                            } else if !prompt.text.starts_with('#') {
+                                if let Some(i) = prompt.suggestions.iter().position(|&n| n == id) {
+                                    prompt.selected = i + 1;
+                                    prompt.bound.get_or_insert(self.painted);
+                                }
+                            }
                         }
                     }
                     key(self, KeyCode::Enter)
@@ -701,6 +774,9 @@ impl Screen {
             };
         }
         let before = self.page.focus;
+        if hit != Some(Action::Key(KeyCode::Char('r'))) {
+            self.next_step = None;
+        }
         self.error = None;
         self.touched = true;
         if matches!(event.kind, Down(MouseButton::Left)) {
@@ -759,7 +835,7 @@ impl Screen {
                         self.page.card.field = Some(field);
                     }
                 }
-                Some(Action::Choose(_)) => {}
+                Some(Action::Choose(_) | Action::Counter(_)) => {}
                 Some(Action::Follow(i)) => {
                     if let Some(h) = self
                         .page

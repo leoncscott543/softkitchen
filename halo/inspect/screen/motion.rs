@@ -1,10 +1,41 @@
 //! Animate state changes, never substitute animated symbols for evidence.
 use super::{Pane, Status, pane};
 use crossterm::event::KeyCode;
-use ratatui::{buffer::Buffer, layout::Rect, style::Style, widgets::StatefulWidget};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    widgets::StatefulWidget,
+};
 use std::time::{Duration, Instant};
-use tachyonfx::{Effect, Interpolation, Motion as Direction, fx};
+use tachyonfx::{Effect, Interpolation, fx};
 use throbber_widgets_tui::{Throbber, ThrobberState, WhichUse};
+
+// A moving highlight must leave every label and number legible, including
+// on the first frame and when a second keystroke interrupts the transition.
+fn sweep(reverse: bool, tone: Color, ms: u32) -> Effect {
+    fx::effect_fn((), (ms, Interpolation::SineOut), move |_, ctx, cells| {
+        let x = (ctx.alpha() * (ctx.area.width as f32 + 8.)) as i32 - 4;
+        for (pos, cell) in cells {
+            if cell.symbol() == " " || matches!(cell.fg, pane::FAIL | pane::WARN | pane::BASE) {
+                continue;
+            }
+            let offset = if reverse {
+                ctx.area.right() - pos.x - 1
+            } else {
+                pos.x - ctx.area.x
+            };
+            let d = (i32::from(offset) - x).unsigned_abs();
+            if d < 5 {
+                cell.set_fg(tone);
+                if d < 3 {
+                    cell.set_bg(pane::SELECT);
+                    cell.modifier.insert(Modifier::BOLD);
+                }
+            }
+        }
+    })
+}
 
 pub(super) struct Motion {
     pub enabled: bool,
@@ -63,13 +94,7 @@ impl Motion {
         }
         if self.enabled && self.color && live && state.rows > self.count && self.changes.is_none() {
             self.last_frame = Instant::now();
-            self.changes = Some(fx::sweep_in(
-                Direction::LeftToRight,
-                5,
-                0,
-                pane::LIVE,
-                (380, Interpolation::SineOut),
-            ));
+            self.changes = Some(sweep(false, pane::LIVE, 380));
             self.route = Some(fx::fade_from_fg(pane::LIVE, (220, Interpolation::SineOut)));
         }
         self.count = state.rows;
@@ -81,26 +106,15 @@ impl Motion {
             return;
         }
         self.last_frame = Instant::now();
-        let direction = match key {
-            Left | Esc | Backspace | BackTab | Char('[') => Direction::RightToLeft,
-            _ => Direction::LeftToRight,
-        };
-        self.route = Some(fx::sweep_in(
-            direction,
-            8,
-            0,
-            pane::FOCUS,
-            (205, Interpolation::SineOut),
-        ));
+        let reverse = matches!(
+            key,
+            Left | Esc | Backspace | BackTab | Char('[' | ',' | '-' | '_')
+        );
+        self.route = Some(sweep(reverse, pane::FOCUS, 205));
         self.focus = Some(match key {
-            Esc | Backspace | BackTab | Char('-' | '_') => {
-                fx::sweep_in(Direction::RightToLeft, 5, 0, pane::FOCUS, 170)
-            }
-            Char('+' | '=' | '*') => fx::sweep_in(Direction::UpToDown, 3, 0, pane::FOCUS, 215),
-            Char('p') => fx::fade_from_fg(pane::FOCUS, 350),
-            _ if from != to || key == Enter => {
-                fx::sweep_in(Direction::LeftToRight, 5, 0, pane::FOCUS, 210)
-            }
+            Char('p') => fx::fade_from_fg(pane::TEXT, 350),
+            _ if reverse || from != to || key == Enter => sweep(reverse, pane::FOCUS, 180),
+            Char('+' | '=' | '*') => sweep(false, pane::FOCUS, 260),
             _ => fx::fade_from_fg(pane::FOCUS, 125),
         });
     }

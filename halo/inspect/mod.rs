@@ -187,7 +187,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         let display = if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
-                screen::run(&feed, &mut index, &opts.filter, filter, goto)
+                screen::run(&feed, &mut index, &opts.filter, filter, goto, &root)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             {

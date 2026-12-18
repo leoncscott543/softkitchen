@@ -4,6 +4,30 @@ use super::view;
 use halo_core::{Id, Kind, Pool, Query, ROWS, Relation};
 use std::borrow::Cow;
 
+// Use the same explicit numeric encoding in the terminal and the pipe.
+// Only constant-time counters belong on the frame path.
+pub(super) type Totals = [(&'static str, u64); 14];
+
+pub(super) fn totals(p: &Pool, excluded: usize, lost: usize, retries: usize) -> Totals {
+    let s = p.stats();
+    [
+        ("shared bytes", s.unique_bytes),
+        ("submitted bytes", s.logical_bytes),
+        ("reused bytes", s.logical_bytes - s.unique_bytes),
+        ("column bytes", s.column_bytes as u64),
+        ("bodies", s.bodies as u64),
+        ("posting IDs", s.posting_ids as u64),
+        ("names", s.names as u64),
+        ("files", s.files as u64),
+        ("missing paths", s.path_gaps as u64),
+        ("excluded", excluded as u64),
+        ("lost hints", lost as u64),
+        ("read retries", retries as u64),
+        ("rows", s.records.into()),
+        ("epoch", p.epoch()),
+    ]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Hop {
     pub target: Id,
@@ -113,6 +137,24 @@ pub(super) struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
+    /// Reuse the query language shared with the pipe. A cleaned or truncated
+    /// label must never become an exact-name search for a different value.
+    pub fn filter(&self) -> Option<String> {
+        let key = match self.key {
+            "relation" => "rel",
+            "name" | "type" => {
+                let text = std::str::from_utf8(&self.bytes).ok()?;
+                if text != self.value || text.is_empty() || text.contains('"') || text.len() > 500 {
+                    return None;
+                }
+                return Some(format!("{}=\"{text}\"", self.key));
+            }
+            "kind" | "evidence" | "body" | "series" | "from" | "to" | "scope" => self.key,
+            _ => return None,
+        };
+        Some(format!("{key}={}", self.value))
+    }
+
     fn number(key: &'static str, value: impl ToString, bytes: impl Into<Vec<u8>>) -> Self {
         Self {
             key,

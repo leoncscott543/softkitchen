@@ -9,7 +9,7 @@ use std::{
 };
 
 const CHUNK: usize = 512;
-const COMMANDS: &str = "find FILTER | count FILTER | measure FILTER | watch FILTER | tree [SKIP] | line PATH:N [SKIP] | show ID [OFFSET] | links ID [SKIP] | fields ID [FIELD [OFFSET]] | diff ID ID | pause | live | stats | save FILE.core.halo | share | q";
+const COMMANDS: &str = "find FILTER | count FILTER | measure FILTER | watch FILTER | tree [SKIP] | line PATH:N [SKIP] | show ID [OFFSET] | links ID [SKIP] | fields ID [FIELD [OFFSET]] | diff ID ID | pause | live | stats [bits] | save FILE.core.halo | share | q";
 
 fn answer(
     feed: &Feed,
@@ -30,6 +30,22 @@ fn answer(
         "live" => {
             *paused = false;
             lines.push("live".into());
+        }
+        "stats" if term.trim() == "bits" => {
+            let totals = detail::totals(
+                p,
+                feed.excluded.load(Ordering::Relaxed),
+                feed.lost.load(Ordering::Relaxed),
+                feed.retries.load(Ordering::Relaxed),
+            );
+            lines.push(format!(
+                "Live totals through #{}   u64 LE   bytes 0..7",
+                p.len()
+            ));
+            for (name, value) in totals {
+                let bits = value.to_le_bytes().map(|n| format!("{n:08b}"));
+                lines.push(format!("{name:<16} {value:>20}   {}", bits.join(" ")));
+            }
         }
         "stats" => {
             let stats = p.stats();
@@ -349,6 +365,9 @@ fn inspect(p: &Pool, cut: u32, verb: &str, term: &str) -> Result<String, String>
                 if selected.is_some() {
                     let x = field.bytes.get(offset).ok_or("byte outside this field")?;
                     out.push(format!("+{offset}  0x{x:02X}  {x:08b}  {x}"));
+                    if let Some(filter) = field.filter() {
+                        out.push(format!("find {filter}"));
+                    }
                 }
             }
             false

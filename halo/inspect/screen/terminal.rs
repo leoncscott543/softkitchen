@@ -63,6 +63,9 @@ pub(super) fn run(
             // paints, yielding to the keyboard after every batch.
             let (state, pending) = Status::read(feed, index);
             let p = index.pool();
+            if refresh && screen.advance_playback(p, std::time::Instant::now()) {
+                dirty = true;
+            }
             if dirty
                 || (refresh
                     && (previous.as_ref() != Some(&state)

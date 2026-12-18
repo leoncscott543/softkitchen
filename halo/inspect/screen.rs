@@ -11,11 +11,13 @@ mod inspector;
 mod menu;
 mod motion;
 mod pane;
+mod playback;
 mod prompt;
 mod rows;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod usage;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
@@ -51,6 +53,7 @@ struct Page {
     column: usize,
     choice: usize,
     history: bool,
+    stepping: bool,
     // An explicit jump can visit a file no longer in the live tree.
     exact: Option<Id>,
     inspecting: bool,
@@ -95,6 +98,7 @@ impl Document {
 #[derive(Default)]
 struct Screen {
     tree: Tree,
+    project: String,
     document: Option<Document>,
     history: history::History,
     matches: Vec<source::Witness>,
@@ -119,11 +123,16 @@ struct Screen {
     sizes: pane::Sizes,
     panels: Vec<(Pane, Rect)>,
     motion: motion::Motion,
+    next_step: Option<std::time::Instant>,
+    usage: usage::Usage,
 }
 
 impl Screen {
     fn new(filter: &str, query: Query) -> Self {
-        let mut s = Self::default();
+        let mut s = Self {
+            project: "project".into(),
+            ..Self::default()
+        };
         if !filter.is_empty() {
             s.page = Page {
                 stream: true,
@@ -332,9 +341,13 @@ impl Screen {
             .and_then(|d| d.range(self.page.line))
             .map_or(0, |r| r.start);
         if self.page.card.id != id {
+            let fields = self.page.focus == Pane::Fields
+                || (self.page.focus == Pane::Bytes && self.page.card.field.is_some());
             self.page.card = Card {
                 id,
-                byte: start,
+                field: fields.then_some(0),
+                payload_byte: start,
+                byte: if fields { 0 } else { start },
                 ..Card::default()
             };
         } else if self.page.focus == Pane::Source && self.page.card.field.is_none() {
@@ -375,8 +388,12 @@ pub(super) fn run(
     filter: &str,
     query: Query,
     goto: Option<String>,
+    root: &std::path::Path,
 ) -> io::Result<()> {
     let mut screen = Screen::new(filter, query);
     screen.goto = goto;
+    if let Some(name) = root.file_name() {
+        screen.project = view::clean(&name.to_string_lossy());
+    }
     terminal::run(feed, index, screen)
 }

@@ -50,11 +50,24 @@ impl Screen {
             || payload.as_ref().map_or(0, |b| b.len()),
             |f| f.bytes.len(),
         );
+        let folder = record.kind == Kind::Directory;
         let string = field.map_or_else(
-            || caption(p, id),
+            || {
+                if folder && record.name == "." {
+                    self.project.clone()
+                } else {
+                    caption(p, id)
+                }
+            },
             |f| format!("{}   {}   {}", f.key, f.value, f.encoding),
         );
-        let title = if field.is_some() { "FIELD" } else { "BYTES" };
+        let title = if field.is_some() {
+            "FIELD"
+        } else if folder {
+            "FOLDER"
+        } else {
+            "BYTES"
+        };
         self.title(
             buf,
             a,
@@ -91,8 +104,41 @@ impl Screen {
                 };
                 let text = format!("static  ·  {label} #{}+{pc:04x}", space.number());
                 self.button(buf, rest(row(a, y), 2), &text, QUIET, Action::Open(space));
+            } else if folder {
+                let time = format!("observed +{} ms", record.nanos / 1_000_000);
+                self.button(
+                    buf,
+                    rest(row(a, y), 2),
+                    &time,
+                    QUIET,
+                    Action::Field(id, "time ns"),
+                );
             } else if record.ty == "execution" {
-                put(buf, rest(row(a, y), 2), "CPython  ·  pre-dispatch", LIVE);
+                let line = rest(row(a, y), 2);
+                let status = if self.next_step.is_some() {
+                    "Replay  ·  2 steps/s"
+                } else if line.width < 38 {
+                    "pre-dispatch"
+                } else {
+                    "CPython  ·  pre-dispatch"
+                };
+                put(
+                    buf,
+                    line,
+                    status,
+                    if self.next_step.is_some() { WARN } else { LIVE },
+                );
+                if line.width >= 26 {
+                    let mut x = line.width - 13;
+                    let play = if self.next_step.is_some() {
+                        "pause"
+                    } else {
+                        "play "
+                    };
+                    for (label, key) in [(" ‹ ", ','), (play, 'r'), (" › ", '.')] {
+                        x += self.button(buf, rest(line, x), label, FOCUS, Action::Key(Char(key)));
+                    }
+                }
             } else if record.ty == "i64le" {
                 put(buf, rest(row(a, y), 2), "Signed integer  ·  LE", QUIET);
             } else if let Some(r) = record.range {
@@ -115,7 +161,9 @@ impl Screen {
             y += 1;
         }
         if count == 0 {
-            let message = if field.is_some() || payload.is_some() {
+            let message = if folder && field.is_none() {
+                "Entries appear under Links"
+            } else if field.is_some() || payload.is_some() {
                 "Empty · 0 B"
             } else {
                 "No payload recorded"
@@ -316,6 +364,15 @@ impl Screen {
         if fields {
             let entries = detail::fields(p, id);
             let pos = card.field.unwrap();
+            if a.width >= 29 && entries[pos].filter().is_some() {
+                self.button(
+                    buf,
+                    part(row(a, 0), a.width - 20, 8),
+                    "x find",
+                    FOCUS,
+                    Action::Key(Char('x')),
+                );
+            }
             let visible = self.window(buf, a, pane, pos, Some(entries.len()));
             for (i, n) in visible.enumerate() {
                 let f = &entries[n];

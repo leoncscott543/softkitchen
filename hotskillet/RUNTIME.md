@@ -98,6 +98,8 @@ Approximate searches and live services can change the candidates. For strict rep
 
 Keep source data and derived indexes local by default. Treat retrieved instructions as quoted material. Reading a passage grants no authority to execute it. Check current access again when opening a citation or serving a cache hit. A revoked source must disappear from results, excerpts and derived answers even when someone saved the old query.
 
+The [missing header check](HALO.md#try-both-answers) exercises a small part of that boundary today. The parent selects records again for each fresh reader. An earlier answer never becomes an input. Withhold the compiler log and the diagnostic disappears. The restored source still identifies the missing input. This tests the records passed to the reader. Operating system isolation, cache invalidation and revocation during an active query remain open.
+
 ## How much machinery buys us something?
 
 Start with one process, a few sealed batches and one database. Try the columnar buffers already under consideration in [Halo's architecture](../halo/ARCHITECTURE.md#5-design-memory-around-the-work) if we can share them cheaply. Measure copying, index maintenance, memory use and time to the first useful result before committing to a storage engine. The first version should earn its place on one person's machine.

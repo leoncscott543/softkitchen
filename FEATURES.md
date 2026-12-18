@@ -11,9 +11,6 @@ Choose a small project you trust. Use a throwaway copy for edits and recovery. T
 | [Ship one change](CONTRIBUTING.md) | A feature branch and PR lead to a checked merge. A versioned build also gets a verified download. | [Branch tests](scripts/test_kitchen.py) · [Release tests](scripts/test_release.py) · [#2](https://github.com/leoncscott543/softkitchen/issues/2) |
 | [Check one download](.agents/skills/verify-halo/SKILL.md) | The terminal tests drive the selected executable. A successful run leaves a local record of its digest and passing cases. | [Feature checks](.agents/skills/verify-halo/features/README.md) · [Skill tests](scripts/test_skills.py) · [#3](https://github.com/leoncscott543/softkitchen/issues/3) |
 | [Open a folder](halo/CORE.md) with `halo --core .` and save a file | The stream shows its new bytes. [Build the C example](halo/CORE.md#follow-one-bit) to follow an instruction to source. | [Core terminal checks](tests/core_cli.rs) · [#4](https://github.com/leoncscott543/softkitchen/issues/4) |
-
-## Questions to try next
-
-* [What can we still explain when a restored project lacks a generated header?](https://github.com/leoncscott543/softkitchen/issues/6)
+| [Explain a missing header](hotskillet/HALO.md#try-both-answers) with and without a compiler log | Both readers find the absent input. Only one can quote the compiler. Neither knows the original definition. | [Reproduce](scripts/missing_input.py) · [Reader tests](scripts/test_missing_input.py) · [#6](https://github.com/leoncscott543/softkitchen/issues/6) |
 
 When a feature ships, replace its question with a short way to try it and the check that protects it. Keep ownership and progress on the issue.

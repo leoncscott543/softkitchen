@@ -7,7 +7,8 @@ tools="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 
 chmod u+x "$app"
-test "$(sh "$app" --version)" = "halo ${HALO_TAG#v}"
+version=$(sh "$app" --version)
+test "$version" = "halo ${HALO_TAG#v}"
 python3 -I -c 'import sys, zipfile
 sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("halo-universal/bin/halo-x86_64-linux-android"))' \
   "$app" > "$work/halo"
@@ -63,9 +64,12 @@ device push "$work/halo" "$doc" "$work/broken.halo" "$root/"
 device push hello-world/main.c "$work/hello" "$root/sample/"
 device shell "chmod 700 $root/halo $root/sample/hello"
 remote() { device shell "cd $root && export HOME=$root TMPDIR=$root && $1"; }
-test "$(remote './halo --version')" = "halo ${HALO_TAG#v}"
+android_version=$(remote './halo --version')
+test "$android_version" = "$version"
 remote "./halo --core --once --query 'kind=file head' sample" | grep -F main.c
-test "$(remote './halo --once sample --exec ./hello')" = 'Hello World ! 1+ 1 = 2'
+output=$(remote './halo --once sample --exec ./hello')
+test "$output" = 'Hello World ! 1+ 1 = 2'
+echo "$output"
 remote './halo --history sample.halo' | cmp - "$work/expected"
 for rev in 1 2 3; do
   sh "$app" --restore "$doc" "$work/host-$rev" "$rev"
@@ -85,6 +89,6 @@ remote 'test ! -e refused'
   echo "Package SHA-256 · \`$(sha256sum "$app" | cut -d' ' -f1)\`"
   echo
   echo "The extracted native executable inspected C source and launched an NDK-built program from adb shell."
-  echo "Three Linux revisions restored byte for byte. The incomplete copy was refused."
+  echo "Restored main.py matched Linux byte for byte in all three revisions. The incomplete copy was refused."
   echo "Physical devices, Termux, on-device compilation and other ABIs remain untested here."
 } >> "$GITHUB_STEP_SUMMARY"

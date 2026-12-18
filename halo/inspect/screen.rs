@@ -54,6 +54,10 @@ struct Page {
     choice: usize,
     history: bool,
     stepping: bool,
+    // Save the actual source and mapping with the page. The render cache
+    // may belong to a different file or line when the user returns.
+    file: Option<Id>,
+    mapping: Option<Id>,
     // An explicit jump can visit a file no longer in the live tree.
     exact: Option<Id>,
     // Enter can arrive before the watcher has read the selected file.
@@ -229,15 +233,19 @@ impl Screen {
             .exact
             .or_else(|| self.tree_id())
             .filter(|&id| p.get(id).unwrap().kind == Kind::File);
-        if self.document.as_ref().map(|d| d.id) != file {
-            let same_path =
-                self.document.as_ref().zip(file).is_some_and(|(old, id)| {
-                    p.get(old.id).unwrap().name == p.get(id).unwrap().name
-                });
+        if self.page.file != file {
+            let same_path = self
+                .page
+                .file
+                .zip(file)
+                .is_some_and(|(old, id)| p.get(old).unwrap().name == p.get(id).unwrap().name);
             if !same_path && self.page.exact.is_none() {
                 self.page.line = 0;
                 self.page.column = 0;
             }
+            self.page.file = file;
+        }
+        if self.document.as_ref().map(|d| d.id) != file {
             self.document = file.map(|id| Document {
                 id,
                 binary: matches!(p.get(id).unwrap().ty, "bytes" | "object" | "mz" | "elf"),
@@ -278,7 +286,6 @@ impl Screen {
         if self.mapped == Some(key) {
             return;
         }
-        let old = self.matches.get(self.page.choice).copied();
         self.matches = doc
             .range(self.page.line)
             .filter(|_| !doc.binary)
@@ -296,8 +303,14 @@ impl Screen {
             self.page.choice = if self.held.is_none() && last {
                 self.matches.len() - 1
             } else {
-                old.filter(|_| self.touched)
-                    .and_then(|w| self.matches.iter().position(|x| *x == w))
+                self.page
+                    .mapping
+                    .filter(|_| self.touched)
+                    .and_then(|key| {
+                        self.matches
+                            .iter()
+                            .position(|w| w.claim.unwrap_or(w.target) == key)
+                    })
                     .unwrap_or(0)
             };
         }
@@ -359,6 +372,11 @@ impl Screen {
                     .unwrap_or(".");
                 self.history.sync(p, path, self.painted);
                 self.page.choice = self.page.choice.min(self.history.len().saturating_sub(1));
+            } else {
+                self.page.mapping = self
+                    .matches
+                    .get(self.page.choice)
+                    .map(|w| w.claim.unwrap_or(w.target));
             }
             self.witness(p)
                 .map(|(id, _)| id)

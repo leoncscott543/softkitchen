@@ -246,9 +246,47 @@ fn replay_walks_only_the_selected_runs_edges_and_returns_in_one_step() {
     assert_eq!(s.page.card.id, Some(three));
     key(&mut s, &p, Char('.'));
     assert_eq!(s.page.card.id, Some(four));
+    key(&mut s, &p, Esc);
+    // The return route is the second occurrence on line one, even though
+    // the most recently displayed matches belonged to line two.
+    assert_eq!((s.page.line, s.page.card.id), (0, Some(three)));
+    key(&mut s, &p, Char('.'));
+    assert_eq!(s.page.card.id, Some(four));
     key(&mut s, &p, Char('r'));
     key(&mut s, &p, Char('b'));
     assert!(s.next_step.is_none());
+}
+
+#[test]
+fn returning_from_another_file_keeps_the_line_and_bit() {
+    let mut p = Pool::new().unwrap();
+    let file = p.put("main.c", "c", b"first\nsecond\nthird").unwrap();
+    let other = p.put("other.c", "c", b"different").unwrap();
+    let mut s = screen(&p, "");
+    for k in [Char('2'), Down, Down, Char('b'), Right, Char('[')] {
+        key(&mut s, &p, k);
+    }
+    let byte = s.page.card.byte;
+    assert_eq!(
+        (s.page.line, s.page.card.id, s.page.card.bit),
+        (2, Some(file), 1)
+    );
+    s.submit(&p, format!("#{}", other.number())).unwrap();
+    s.sync(&p);
+    key(&mut s, &p, Char('g'));
+    assert_eq!(s.page.exact, Some(other));
+    key(&mut s, &p, Esc);
+    key(&mut s, &p, Esc);
+    assert_eq!((s.page.line, s.page.card.id), (2, Some(file)));
+    assert_eq!((s.page.card.byte, s.page.card.bit), (byte, 1));
+    s.submit(&p, "kind=file name=other.c".into()).unwrap();
+    s.sync(&p);
+    key(&mut s, &p, Char('g'));
+    assert_eq!(s.page.exact, Some(other));
+    key(&mut s, &p, Esc);
+    key(&mut s, &p, Esc);
+    assert_eq!((s.page.line, s.page.card.id), (2, Some(file)));
+    assert_eq!((s.page.card.byte, s.page.card.bit), (byte, 1));
 }
 
 #[test]

@@ -63,3 +63,9 @@ That's an interface I'd like to try on top of a fast data engine. Let me see whi
 The interesting thing about “actually, use the other one” is that I need the agent to remember my first choice to understand my second. If all we keep is my latest sentence, what does *other* mean?
 
 We want [Hot Skillet alongside the model](hotskillet/RUNTIME.md#while-were-talking), keeping the conversation connected to the things we're talking about as we go. Can we let somebody see and correct that understanding as easily as they can point a second time?
+
+## 2026-12-18 · The third launch
+
+What does it mean to say a download works? On Windows Arm the native program ran every time. Our download ran twice. On the third try it stopped before it even reached the launcher. Filling out the Windows directory table let the same example start fifteen times in a row.
+
+I want the agent who changes Halo to try the file I'll actually open. [Give the download its own check](halo/ARCHITECTURE.md#replacing-halo-itself), keep the last one around and let me follow either one back to the change that made it.

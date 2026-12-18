@@ -94,4 +94,10 @@ When a conversation changes our understanding, add a short dated entry to the jo
 3. **Protect continuity.** Keep a way back to working software and compatible user data. Exercise the failure path. A successful compile alone cannot establish that a new version is safe to adopt. See [Halo's law of continuity](halo/ARCHITECTURE.md#the-law-of-continuity).
 4. **Serve it.** For kernel changes, run `python halo/test_kernel.py` from the repository root and check the behavior you touched. For an interaction, try it yourself. Show what changed, how to experience it, what you verified, and what remains uncertain.
 
+### Deliver work together
+
+When the chef has asked us to ship, carry the change all the way through [delivery](CONTRIBUTING.md). Check the [feature list](FEATURES.md), issue, open PRs and worktrees first. Reserve one issue with `python -B scripts/kitchen.py start` and work in its own directory. Agree on file ownership with anyone already cooking. Leave their checkout, commits and private files alone.
+
+Inspect what will be public. Use `save` with named paths to commit and push each useful step. Show how to try the change, including a failure case. Use `ship --proof` to open the PR and follow it through checks, merge and any release. Repair failures on the feature branch. Respect a request to pause, use a draft for an open decision and keep private work local. Never bypass the branch rules.
+
 **Leave the kitchen easier to work in. Leave the chef more capable. Leave the guest glad they came.**

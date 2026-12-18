@@ -32,7 +32,9 @@ That's the ambition behind [the Software Singularity](SINGULARITY.md). [Halo](ha
 
 ## Try Halo
 
-**One app, `Halo.exe`. One file for each project, like `hello-world.halo`.**
+**[Download Halo.exe](https://github.com/leoncscott543/softkitchen/releases/latest/download/Halo.exe)** · [Release notes and checksum](https://github.com/leoncscott543/softkitchen/releases/latest) · [Builds and tests](https://github.com/leoncscott543/softkitchen/actions/workflows/halo.yml)
+
+One app, `Halo.exe`. One file for each project, like `hello-world.halo`.
 
 Open `Halo.exe` on Windows. On Linux or macOS, run `chmod u+x ./Halo.exe && sh ./Halo.exe` in a terminal. The download can lose its execute permission. Paste the path to a trusted project and press Enter. A blank line selects the current directory. Halo uses the project's installed tools to build and run it, then watches for edits.
 
@@ -67,7 +69,7 @@ The [terminal supervisor](halo/cli.rs) can keep a live process through a failed 
 
 ## Portability and releases
 
-[Software universality in the age of the Great Software Revolution](universality/README.md) explains why we want Halo to work wherever people write software. The [workflow](.github/workflows/halo.yml) reads the [release targets](scripts/targets.json) on pull requests and manual runs.
+[Software universality in the age of the Great Software Revolution](universality/README.md) explains why we want Halo to work wherever people write software. The [workflow](.github/workflows/halo.yml) reads the [release targets](scripts/targets.json) on pull requests, merges to main and manual runs.
 
 | What CI checks | Platforms |
 | --- | --- |
@@ -83,11 +85,13 @@ The [portable launcher](scripts/portable.c) uses [Cosmopolitan](https://github.c
 
 If the host cannot start the launcher, including 32-bit Windows, open the same file as a ZIP archive. The native programs are under `halo-universal/bin`. The extracted folder also has `halo.cmd` for Windows and `halo` for Bash. Android builds target terminal environments. The embedded fixture runs through the host toolchain.
 
-The [packager](scripts/package.py) verifies the target set, binary contents, permissions and guide. CI tests the assembled file on Windows, Linux and macOS and checks that every required job passed. Download `Halo.exe` and its SHA-256 checksum from the `halo-distribution` artifact. Individual platform builds remain available as CI artifacts.
+The [packager](scripts/package.py) verifies the target set, binary contents, permissions and guide. CI tests the assembled file on Windows, Linux and macOS. Each [release](https://github.com/leoncscott543/softkitchen/releases) links the download to its checks, checksum and source. Compare `Get-FileHash .\Halo.exe` in PowerShell or `shasum -a 256 Halo.exe` on Unix with the published SHA-256. With GitHub CLI, verify the build provenance using `gh attestation verify Halo.exe -R leoncscott543/softkitchen`. Individual platform builds remain available as CI artifacts.
 
 I want our shared experience of making and using software to be more fun, more creative, and more human. There's a lot more to being alive than being productive.
 
 ## How to get involved
+
+[Try a feature](FEATURES.md) · [Pick an issue](https://github.com/leoncscott543/softkitchen/issues) · [Ship a change](CONTRIBUTING.md)
 
 Read [Project cleanliness](CLEANLINESS.md) for how we organize directories, modules, types, and functions as the kitchen grows.
 

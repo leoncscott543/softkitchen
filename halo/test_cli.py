@@ -60,17 +60,24 @@ class TerminalTest(unittest.TestCase):
         source.write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n", encoding="utf-8")
         private = self.project / ".env.local"
         private.write_bytes(b"HALO_EXCLUDED_TEST_VALUE")
+        attachments = self.project / ".codex-attachments"
+        attachments.mkdir()
+        (attachments / "note.md").write_bytes(b"HALO_ATTACHMENT_TEST_VALUE")
+        guide = self.project / ".codex-attachments-guide.md"
+        guide.write_bytes(b"public")
         args = ("--core", "--once", self.project)
         observed = self.run_cli(*args, "--query", "kind=file head", encoding="utf-8")
         self.assertEqual(observed.returncode, 0, observed.stderr)
         self.assertIn("main.py", observed.stdout)
-        self.assertIn("1 excluded", observed.stdout)
+        self.assertIn("2 excluded", observed.stdout)
+        self.assertIn(guide.name, observed.stdout)
+        self.assertNotIn("note.md", observed.stdout + observed.stderr)
         self.assertNotIn(".env.local", observed.stdout)
         self.assertNotIn("HALO_EXCLUDED_TEST_VALUE", observed.stdout + observed.stderr)
         refused = self.run_cli(*args, "--exec", sys.executable, source, encoding="utf-8")
         self.assertEqual(refused.returncode, 2, refused.stderr)
         self.assertFalse(marker.exists())
-        self.assertEqual(set(self.project.iterdir()), {source, private})
+        self.assertEqual(set(self.project.iterdir()), {source, private, attachments, guide})
 
     def test_readme_prints_or_creates_without_overwriting(self):
         manual = self.run_cli("--readme", encoding="utf-8")
@@ -244,6 +251,9 @@ class TerminalTest(unittest.TestCase):
         source = self.project / "main.py"
         source.write_text('print("portable")')
         (self.project / ".env").write_text("private configuration")
+        attachment = self.project / "nested" / ".CoDeX-AtTaChMeNtS" / "note.md"
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(b"HALO_ATTACHMENT_TEST_VALUE")
         if os.name == "posix":
             (self.project / "link.txt").symlink_to(".env")
         self.start_watch()
@@ -252,6 +262,7 @@ class TerminalTest(unittest.TestCase):
         self.stop_watch()
         original = self.record.read_bytes()
         self.assertNotIn(b"private configuration", original)
+        self.assertFalse(attachment.read_bytes() in original, "attachment bytes entered history")
         moved = self.root / "another computer" / self.record.name
         moved.parent.mkdir()
         shutil.copyfile(self.record, moved)

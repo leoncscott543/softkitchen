@@ -10,7 +10,7 @@ Use a disposable project. Stop its watch with Enter before copying the new `.hal
 
 ## Driving it with the terminal harness
 
-Run `python -B .agents/skills/verify-halo/scripts/prove.py history`. The first failed launch must leave no document. The successful launch creates one. The moved copy must restore the recorded source and keep the synthetic private configuration out. A damaged record must remain untouched and cannot start the adjacent project.
+Run `python -B .agents/skills/verify-halo/scripts/prove.py history`. The first failed launch must leave no document. The successful launch creates one. The moved copy must restore the recorded source and keep both the synthetic configuration and nested agent attachment out. A damaged record must remain untouched and cannot start the adjacent project.
 
 ## Gotchas
 

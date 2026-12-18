@@ -94,6 +94,18 @@ We put [Rams's questions](AGENTS.md#before-every-task) at the start of every age
 
 Once we opened the kitchen's own build directory, yesterday's work took every last byte. Where would today's first save go? Now the [opening scan leaves room](halo/MEASUREMENTS.md#a-save-during-the-opening-scan) and steps aside to let an edit through.
 
+## 2026-12-18 · What came along for the ride?
+
+I gave an agent a note. Would I expect that note to travel with the project? In a disposable example the note turned up both in Core and in a folder restored from one document. Git would have taken it too.
+
+Keep [agent attachments out of new captures](halo/ARCHITECTURE.md#the-project-document). Leave the old revisions readable. A new rule about what to save today can't take a file out of a copy I handed someone yesterday.
+
+## 2026-12-18 · What can you still tell me?
+
+The note said “I still expect 2.” The program printed `10`. The copy wouldn't build. Take the compiler log away and I can still point to the missing header on the second line of `main.c`. I can't quote the compiler anymore. I never knew the contents of the header from those records.
+
+We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved revision. Give each reader [only what it can use now](hotskillet/RUNTIME.md#give-another-agent-the-same-context). What happens when we have to take that same evidence away in the middle of a conversation?
+
 ## 2026-12-18 · What if the person reading stops?
 
 An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.

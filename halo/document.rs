@@ -149,27 +149,38 @@ fn safe(name: &str) -> bool {
         })
 }
 
+pub(crate) const ATTACHMENTS: &str = ".codex-attachments";
+
+fn reserved(part: &str) -> bool {
+    matches!(
+        part,
+        ".git"
+            | ".ssh"
+            | ".aws"
+            | ".gnupg"
+            | ".npmrc"
+            | ".netrc"
+            | ".pypirc"
+            | "credentials"
+            | "id_rsa"
+            | "id_ed25519"
+            | ".halo"
+    ) || part.starts_with(".env")
+        || [".pem", ".key", ".pfx", ".p12", ".halo"]
+            .iter()
+            .any(|ext| part.ends_with(ext))
+}
+
 pub(crate) fn private(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.split('/').any(|part| {
-        matches!(
-            part,
-            ".git"
-                | ".ssh"
-                | ".aws"
-                | ".gnupg"
-                | ".npmrc"
-                | ".netrc"
-                | ".pypirc"
-                | "credentials"
-                | "id_rsa"
-                | "id_ed25519"
-                | ".halo"
-        ) || part.starts_with(".env")
-            || [".pem", ".key", ".pfx", ".p12", ".halo"]
-                .iter()
-                .any(|ext| part.ends_with(ext))
-    })
+    name.to_ascii_lowercase()
+        .split('/')
+        .any(|part| part == ATTACHMENTS || reserved(part))
+}
+
+// Older snapshots can contain attachments. Keep those revisions recoverable
+// under the original path restrictions, even as we narrow new captures.
+fn restorable(name: &str) -> bool {
+    safe(name) && !name.to_ascii_lowercase().split('/').any(reserved)
 }
 
 pub fn capture<'a>(root: &Path, paths: impl Iterator<Item = &'a PathBuf>) -> Result<Files, String> {
@@ -222,7 +233,7 @@ pub fn restore(store: &Store, target: &Path, revision: Option<u64>) -> Result<()
 }
 
 fn extract(files: &Files, root: &Path) -> Result<(), String> {
-    if files.keys().any(|name| !safe(name) || private(name)) {
+    if files.keys().any(|name| !restorable(name)) {
         return Err("Invalid path in .halo document".into());
     }
     for (name, data) in files {
@@ -237,6 +248,21 @@ fn extract(files: &Files, root: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prior_attachments_are_recoverable_but_never_recaptured() {
+        let old = "nested/.CoDeX-AtTaChMeNtS/message.txt";
+        assert!(super::restorable(old));
+        assert!(super::private(old));
+        assert!(!super::private(".codex-attachments-guide.md"));
+        for invalid in [
+            ".codex-attachments/../x",
+            ".codex-attachments/.env",
+            ".ssh/key",
+        ] {
+            assert!(!super::restorable(invalid));
+        }
+    }
+
     #[test]
     fn portable_paths() {
         for bad in [

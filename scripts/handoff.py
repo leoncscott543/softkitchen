@@ -2,12 +2,11 @@
 
 import argparse
 import hashlib
-import os
 from pathlib import Path
-from queue import Queue
 import subprocess
 import tempfile
-import threading
+
+from halo_session import launcher, watching
 
 
 SOURCES = (b'print("first")\n', b'print(\n', b'print("repaired")\n')
@@ -25,43 +24,21 @@ def capture(command, root):
     (project / ".env").write_bytes(PRIVATE)
     source = project / "main.py"
     source.write_bytes(SOURCES[0])
-    lines = Queue()
-
-    def read(stream):
-        for line in stream:
-            lines.put(line)
-        lines.put(None)
 
     def until(marker):
-        while line := lines.get(timeout=30):
+        while (line := lines.get(timeout=30)) is not None:
             if marker in line:
                 return
         raise RuntimeError(f"Watch exited before {marker!r}")
 
-    with subprocess.Popen([*command, project], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True) as session:
-        reader = threading.Thread(target=read, args=(session.stdout,), daemon=True)
-        reader.start()
-        try:
-            until("first")
-            until("   watching")
-            source.write_bytes(SOURCES[1])
-            until("build failed")
-            source.write_bytes(SOURCES[2])
-            until("repaired")
-            until("   watching")
-        finally:
-            if session.poll() is None:
-                session.stdin.write("\n")
-                session.stdin.flush()
-                try:
-                    session.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    session.kill()
-                    raise
-            reader.join(timeout=5)
-        if session.returncode or reader.is_alive():
-            raise RuntimeError("Watch or its child did not exit cleanly")
+    with watching(command, project) as lines:
+        until("first")
+        until("   watching")
+        source.write_bytes(SOURCES[1])
+        until("build failed")
+        source.write_bytes(SOURCES[2])
+        until("repaired")
+        until("   watching")
     return project / NAME
 
 
@@ -128,9 +105,7 @@ def main():
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
-    with binary.open("rb") as stream:
-        portable = stream.read(4) == b"MZqF"
-    command = ["sh", binary] if portable and os.name != "nt" else [binary]
+    command = launcher(binary)
     with tempfile.TemporaryDirectory(prefix="halo handoff ") as scratch:
         action = save if args.action == "save" else verify
         action(command, args.folder, Path(scratch))

@@ -192,8 +192,7 @@ impl Reader {
                 }
             }
             for id in change.heads {
-                p.versions.entry(p.row(id).name).or_default().push(id);
-                p.posting_words += 1;
+                p.remember_version(p.row(id).name, id);
             }
             n += 1;
         }
@@ -282,6 +281,20 @@ mod tests {
             assert_eq!(index.pool().code_at(image, 101 + n as u64), Some(id));
         }
         assert_eq!(index.pool().head("file"), Some(gap));
+        let view = index.pool().view();
+        assert_eq!(
+            view.query(crate::Select::State)?
+                .map(|r| r.id)
+                .collect::<Vec<_>>(),
+            [gap]
+        );
+        assert_eq!(
+            index
+                .pool()
+                .select(&Query::parse("head").unwrap())
+                .collect::<Vec<_>>(),
+            [gap]
+        );
         drop(index);
         writer.put("file", "c", b"saved")?;
         writer.publish();

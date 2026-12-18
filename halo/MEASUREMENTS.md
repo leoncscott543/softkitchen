@@ -160,6 +160,12 @@ The 4,096-function build took 3.08 s to deliver completion on Windows and 1.46 s
 
 The [C reader](abi/README.md) found the same address for four equal blocks in a single mapping on native Windows x64, Linux x86-64 under WSL and Linux ARM64 under QEMU user emulation. Each process owns its own virtual addresses. A Windows capture reopened under Linux, and a Linux capture reopened under Windows with the recorded addresses and bits. The two processes in the peer test use a separate image from the mutable session. The test holds one cursor while three file versions arrive and verifies that another process cannot write the published image.
 
+## Page through a held project
+
+The [reader check](../tests/horizon.rs) opens 32,768 paths, keeps a moment, then removes 100 paths. One Windows x86-64 release run timed 256 consecutive pages of 32 records. Sorting the visible path heads on each request took 542 µs per page. Walking a compressed index of path observations and checking each candidate at the held moment took 1.46 µs per page. Posting payload grew from 526,940 to 527,146 bytes. The index belongs to the reader. It skips unrelated samples, but an often-rewritten file can leave many older versions to check.
+
+In a separate pool with one path and 2,097,152 samples, the same run took 35 ns per random read among 256 rows and 200 ns across all samples. The columns occupied 65,043,456 bytes. These timings cover in-process queries only. They exclude capture, I/O and protocol encoding.
+
 ## Repeat the checks
 
 From the repository root, with a Rust toolchain, Python, Clang and a linker available, run these separately. The ignored integration checks compile disposable C and Rust inputs and create 10,000 small temporary files. Use a local filesystem with enough free space. See the [lab prerequisites](lab/README.md) for the last command.
@@ -174,6 +180,7 @@ python -B halo/test_cli.py
 cargo bench --locked --bench pool
 cargo --config .cargo/native.toml bench --locked --bench pool --target-dir target/native
 cargo test --release --locked --bin halo frame_budget -- --ignored --nocapture
+cargo test --release --locked --test horizon read_budget -- --ignored --nocapture
 cargo test --release --locked --test core_cli -- --include-ignored --nocapture --test-threads=1
 cargo run --release --locked --manifest-path halo/lab/Cargo.toml -- --loopback
 ```

@@ -330,6 +330,7 @@ pub struct Pool<const INDEXED: bool = true> {
     by_line: Postings,
     by_scope: Postings,
     versions: Postings,
+    path_rows: Index,
     paths: Vec<u32>,
     code: code::Code,
     logical: u64,
@@ -370,6 +371,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
             by_line: HashMap::new(),
             by_scope: HashMap::new(),
             versions: HashMap::new(),
+            path_rows: Index::default(),
             paths: Vec::new(),
             code: code::Code::default(),
             logical: 0,
@@ -427,7 +429,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
         .flat_map(|index| index.values())
         .map(|ids| ids.len())
         .sum::<usize>();
-        packed + direct * size_of::<u32>()
+        packed + self.path_rows.bytes() + direct * size_of::<u32>()
     }
 
     /// Only completed pages can escape the writer. The live tail remains visible via batches().
@@ -708,12 +710,18 @@ impl<const INDEXED: bool> Pool<INDEXED> {
         if !INDEXED && prev.is_none() {
             self.paths.push(name);
         }
-        if let Some(port) = &mut self.port {
-            port.heads.push(id.number);
-        }
-        self.versions.entry(name).or_default().push(id.number);
-        self.posting_words += 1;
+        self.remember_version(name, id.number);
         Ok(id)
+    }
+
+    fn remember_version(&mut self, name: u32, n: u32) {
+        self.versions.entry(name).or_default().push(n);
+        self.posting_words += 1 + usize::from(INDEXED);
+        if INDEXED {
+            self.path_rows.push(n);
+        } else if let Some(port) = &mut self.port {
+            port.heads.push(n);
+        }
     }
 
     /// A child view refers to its parent's body and has one navigable, scoped part link.

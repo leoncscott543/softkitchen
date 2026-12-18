@@ -262,20 +262,11 @@ impl Pool {
             let ids = index.get(&key).map_or(&[][..], |v| v.as_slice());
             Source::list(ids, 0, end)
         };
-        let mut heads = Vec::new();
+        let state = select == Select::State;
         let source = match select {
             Select::Timeline => Source::run(0..end),
-            Select::State => {
-                // Pick each path's head at the held cut *before* paging. Only
-                // four bytes per selected path need ordering. Skip every
-                // unrelated instruction, sample and claim.
-                heads.extend(pool.versions.values().filter_map(|ids| {
-                    let count = ids.partition_point(|&n| n <= cut);
-                    ids[..count].last().copied().filter(|&n| n <= end)
-                }));
-                heads.sort_unstable();
-                Source::run(0..0)
-            }
+            // Skip non-path rows before resolving each head at the held cut.
+            Select::State => pool.path_rows.select(0, end),
             Select::Since(mark) => Source::run(mark.cut..end),
             Select::History(path) => pool
                 .words
@@ -290,8 +281,8 @@ impl Pool {
         };
         source
             .ids()
-            .chain(heads)
             .rev()
+            .filter(move |&n| !state || pool.is_head(n, pool.row(n).name, cut))
             .filter_map(move |n| pool.get(pool.local(n)))
     }
 }

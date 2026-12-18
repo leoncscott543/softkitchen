@@ -325,5 +325,31 @@ fn read_budget() -> Result<()> {
             start.elapsed().as_nanos() / runs
         );
     }
+    drop(p);
+    let mut files = Pool::new()?;
+    for n in 0..32_768 {
+        files.put(&format!("{n}.c"), "c", b"x")?;
+    }
+    let at = files.moment();
+    for n in 0..100 {
+        files.remove(&format!("{n}.c"))?;
+    }
+    let view = files.at(at)?;
+    let mut before = None;
+    let start = Instant::now();
+    for _ in 0..256 {
+        before = Some(
+            view.query_before(Select::State, before)?
+                .nth(31)
+                .unwrap()
+                .id,
+        );
+    }
+    assert_eq!(before.unwrap().number(), 32_768 - 256 * 32 + 1);
+    println!(
+        "32768 paths, 256 held pages, {} ns/page, {} posting bytes",
+        start.elapsed().as_nanos() / 256,
+        files.posting_bytes()
+    );
     Ok(())
 }

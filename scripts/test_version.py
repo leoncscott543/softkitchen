@@ -26,7 +26,7 @@ class VersionTest(unittest.TestCase):
 
     def test_integration_checks_run_on_their_hosts_without_releasing(self):
         same = (0, 1, 2)
-        for path in (".github/workflows/halo.yml", "scripts/version.py", "scripts/release.py",
+        for path in (".github/workflows/halo.yml", ".github/scripts/android.sh", "scripts/version.py", "scripts/release.py",
                      "scripts/test-msvc.cmd", "scripts/handoff.py", "tests/core_cli.rs",
                      "scripts/halo_session.py", "scripts/missing_input.py", "hotskillet/explain.py",
                      "halo/test_cli.py", "halo/fixtures/dinner/main.c", "halo/fixtures/embedded.rs"):

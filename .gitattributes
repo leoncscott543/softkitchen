@@ -1,6 +1,7 @@
 * text=auto
 *.md text eol=lf
 *.sh text eol=lf
+.agents/skills/**/scripts/*.py text eol=lf
 *.ico binary
 *.patch text eol=lf -whitespace
 *.yml text eol=lf

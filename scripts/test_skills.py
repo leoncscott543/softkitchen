@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import unittest
 
 
@@ -15,6 +16,14 @@ PIN = "0b44aaf311e15a24b6a19bd5449ff7b6579e155e"
 
 
 class SkillTest(unittest.TestCase):
+    def test_verifier_starts_on_unix_and_rejects_the_wrong_program(self):
+        proof = SKILLS / "verify-halo/scripts/prove.py"
+        self.assertTrue(proof.read_bytes().startswith(b"#!/usr/bin/env python3\n"))
+        result = subprocess.run([sys.executable, "-B", proof, "doctor", "--binary", sys.executable],
+                                capture_output=True, text=True, timeout=20)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected halo ", result.stderr)
+
     def test_delivery_guides_and_terminal_cases(self):
         for name in ("poteto-mode", "verify-halo", "kitchen-delivery"):
             text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")

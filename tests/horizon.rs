@@ -195,3 +195,52 @@ fn pages_agree_with_a_fresh_scan_at_the_original_cut() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "CPU measurement. Use --release --ignored --nocapture"]
+fn read_budget() -> Result<()> {
+    use halo_core::{Samples, Value};
+    use std::{hint::black_box, time::Instant};
+    let mut p = Pool::new()?;
+    p.put("main.c", "c", b"1+1")?;
+    let series = p.series("x", Value::U64(0))?;
+    let batch = [1; ROWS];
+    for _ in 0..2048 {
+        p.push_batch(series, Samples::U64(&batch))?;
+    }
+    let held = p.moment();
+    p.put("main.c", "c", b"9+1")?;
+    let v = p.at(held)?;
+    println!(
+        "{} column bytes, {} posting bytes",
+        p.stats().column_bytes,
+        p.posting_bytes()
+    );
+    for n in [256, 1 << 21] {
+        let start = Instant::now();
+        for i in 0..1_000_000u32 {
+            let id = p.id(3 + i.wrapping_mul(2654435761) % n).unwrap();
+            black_box(v.read(black_box(id))?.sample);
+        }
+        println!(
+            "{n} rows, {:.2} ns/read",
+            start.elapsed().as_nanos() as f64 / 1e6
+        );
+    }
+    for (sel, runs) in [(Select::Timeline, 100_000), (Select::State, 20)] {
+        let start = Instant::now();
+        for _ in 0..runs {
+            let sum = v
+                .query(black_box(sel))?
+                .take(32)
+                .map(|r| u64::from(r.id.number()))
+                .sum::<u64>();
+            assert!(black_box(sum) > 0);
+        }
+        println!(
+            "{sel:?}, {runs} pages, {} ns/page",
+            start.elapsed().as_nanos() / runs
+        );
+    }
+    Ok(())
+}

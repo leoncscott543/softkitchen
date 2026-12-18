@@ -186,8 +186,20 @@ impl<'p> Horizon<'p> {
             let ids = index.get(&key).map_or(&[][..], |v| v.as_slice());
             Source::list(ids, 0, end)
         };
+        let mut heads = Vec::new();
         let source = match select {
-            Select::Timeline | Select::State => Source::run(0..end),
+            Select::Timeline => Source::run(0..end),
+            Select::State => {
+                // Pick each path's head at the held cut *before* paging. Only
+                // four bytes per selected path need ordering. Skip every
+                // unrelated instruction, sample and claim.
+                heads.extend(pool.versions.values().filter_map(|ids| {
+                    let count = ids.partition_point(|&n| n <= self.at.cut);
+                    ids[..count].last().copied().filter(|&n| n <= end)
+                }));
+                heads.sort_unstable();
+                Source::run(0..0)
+            }
             Select::Since(mark) => {
                 if mark.epoch != self.at.epoch || mark.cut > self.at.cut {
                     return Err(Error::UnknownMoment);
@@ -205,13 +217,10 @@ impl<'p> Horizon<'p> {
             Select::To(id) => list(&pool.incoming, self.check(id)?),
             Select::Scope(id) => list(&pool.by_scope, self.check(id)?),
         };
-        let state = select == Select::State;
-        Ok(source.ids().rev().filter_map(move |n| {
-            let id = pool.local(n);
-            if state && !pool.is_head(n, pool.row(n), Some(self.at.cut)) {
-                return None;
-            }
-            pool.get(id)
-        }))
+        Ok(source
+            .ids()
+            .chain(heads)
+            .rev()
+            .filter_map(move |n| pool.get(pool.local(n))))
     }
 }

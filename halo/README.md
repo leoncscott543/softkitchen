@@ -2,11 +2,11 @@
 
 *A real-time source, data, and runtime singularity of software.*
 
-[Run the kernel](KERNEL.md#run-it) · [Read the design](ARCHITECTURE.md) · [Explore the jumping note](EXPERIMENT.md)
+[Why Kitchen](../KITCHEN.md) · [Use the terminal](RELEASE.md) · [Run the first kernel](KERNEL.md#run-it) · [Read the design](ARCHITECTURE.md)
 
 It still blows my mind that we figured out how to have a casual conversation with ones and zeroes.
 
-Look at what we stacked up to get here. Materials, electrons, transistors, logic gates. Arithmetic, registers, memory, microarchitectures, instruction sets. Assemblers, linkers, loaders, kernels. Languages, compilers, intermediate representations, virtual machines. Protocols and networks that span the planet. Interfaces that let us make music, tell stories, and talk to each other.
+Look at what we stacked up to get here. Materials, electrons, transistors, logic gates. Arithmetic, registers, memory, microarchitectures, instruction sets. Assemblers, linkers, loaders, kernels. Languages, compilers, intermediate representations, virtual machines. Protocols and networks that span the planet. Interfaces that let us draw, write, and talk to each other.
 
 Building extraordinary complexity out of relatively simple pieces is one of our superpowers. Each layer lets us put a whole world of detail out of mind while we work on the next one.
 
@@ -24,11 +24,11 @@ Take the [first kernel](KERNEL.md). The C source says `1 + 1`. The console shows
 
 That gives the metaphor a practical test. Start with a recorded result and reach the exact build input behind it. From that input, find the affected observations again. Both directions must agree on which build and run we mean. Remove the supporting record and the shortcut must expose the gap, even if an agent can guess the answer.
 
-**Software Singularity** is the research goal. **Halo** is the kernel we're building to test it. **Softkitchen** is the place where someone should be able to use it to make something they care about.
+**[Kitchen](../KITCHEN.md)** is the larger project. We want people to work on software with their agents from inside the experience they're creating. **[The Software Singularity](../SINGULARITY.md)** is the idea of bringing the whole stack into one real-time runtime. **Halo** is the kernel we're building toward that goal.
 
 ## A project with its whole life in view
 
-We want Halo to work like a small, project-scoped operating system. Today [the Rust host](main.rs) supervises one build and one native run. Eventually it should keep track of what the software is made of, how it became executable, and what happens as it evolves.
+We want Halo to work like a small, project-scoped operating system. The [first Rust host](main.rs) supervises one build and one native run. The [terminal supervisor](cli.rs) watches a directory and repeats that cycle as files change. Eventually it should keep track of what the software is made of, how it became executable, and what happens as it evolves.
 
 Think of a moment during development when all of these things are true.
 
@@ -45,9 +45,9 @@ Halo would keep their relationships available at the same time. You could inspec
 
 I think of the running software as a body. Halo is something like a soul that surrounds it. Part of it can reach inside through a hook in the binary. Much of it lives beyond the reach of any one process.
 
-Before the first binary exists, Halo already has something to work with. It can hold our sketches, our code, and the assumptions we made to fill in the missing parts. Imagine we're building a musical instrument. One day, we press a key and hear the first note.
+Before the first binary exists, Halo already has something to work with. It can hold our sketches, our code, and the assumptions we made to fill in the missing parts. When the first build runs, we have something real to protect.
 
-I want to be able to break the next build a hundred times and still play that note.
+I want to be able to break the next build a hundred times and still use the version that worked.
 
 That's the [law of continuity](ARCHITECTURE.md#the-law-of-continuity). Once the product comes to life, Halo has a responsibility to keep a working version within reach. Even a return to an older version becomes a new moment in the life of the same product.
 
@@ -55,25 +55,25 @@ That's the [law of continuity](ARCHITECTURE.md#the-law-of-continuity). Once the 
 
 In the [five-layer design](ARCHITECTURE.md#five-layers), the **Product** is the fifth layer. **Core** gives it identity, the **Engine** builds and runs it, **Memory** keeps its history, and **View** lets us explore it. Those four surround the software we actually use.
 
-We can reconstruct a digital twin selectively. If we're investigating one rounding decision, a function and its inputs may be enough. If we're investigating a missed audio deadline, we might also need scheduling, device, and timing evidence. A reconstructed run has its own identity. We can compare it with the original and see where they diverge.
+How much of a product we need to reconstruct depends on the question we're asking. A function and its inputs may be enough to explain a result. Understanding how the product felt to use might also require timing, scheduling, and device evidence. A reconstructed run has its own identity. We can compare it with the original and see where they diverge.
 
 ## Hypervision
 
 I use *hypervision* for the ability to follow an experience across levels of abstraction, understand it, and intervene while the work is still in motion.
 
-Take the [note that jumps when you let go](EXPERIMENT.md). A useful viewport should let us ask several kinds of questions about that one gesture.
+I want to be able to stay with one moment in the product while changing the question I'm asking about it.
 
 | Perspective | Question | Evidence we'd look for |
 | --- | --- | --- |
-| Structural | Which code previews the note and which code places it? | Functions, call sites, compiled ranges, loaded images |
-| Semantic | What should happen exactly halfway between two beats? | A musician's preference, a design decision, a test expressing the rule |
-| Empirical | What did the two calls actually return? | Recorded input and output from that build |
-| Temporal | When did the two rules start to disagree? | Comparable observations across builds with the same input |
-| Causal | What change accounts for the jump? | A path from the build input to the generated operation, plus a controlled comparison |
+| Structural | What parts of the system came together here? | Source, build records, loaded code, data dependencies |
+| Semantic | What was someone trying to do? | Their account of the experience, the design intent we recorded |
+| Empirical | What actually happened? | Observations tied to that run |
+| Temporal | How has this behavior changed? | Comparable moments in the product's history |
+| Causal | Which decisions made a difference? | Recorded dependencies and the effects of changing them |
 
-Those answers have different sources. The compiler can show how it translated a rule. An agent can suggest why we chose it. A musician can tell us how it feels.
+I might follow a decision all the way down to a machine instruction. I might turn to the person sitting beside me and ask what they had in mind. Either answer could change what we decide to build.
 
-## The instruments we already have
+## The tools we already have
 
 An editor might show a live value beside the line that produced it. A terminal might open a comparison between two builds. A profiler might let you walk from a costly instruction to the feature it serves. An agent might subscribe to a particular change in behavior and bring you the smallest example it can find.
 
@@ -81,4 +81,6 @@ Each is a **viewport**. What it can see, how current it is, and what it can chan
 
 A good first test of Halo is whether I can point at a moment in the product, hand that moment to an agent, and have us both investigate **the same thing** without exchanging screenshots or trying to reconstruct which version we meant.
 
-[Back to Softkitchen](../README.md) · [Kernel walkthrough](KERNEL.md) · [Kernel architecture](ARCHITECTURE.md) · [Native experiment](EXPERIMENT.md)
+[Hot Skillet](../hotskillet/README.md) is a context runtime we're designing for agents. [A missing header](../hotskillet/HALO.md) gives us a way to try out the idea. Can an agent put a saved Halo revision, a compiler diagnostic and a paragraph from the manual together to explain why a project worked on one machine?
+
+[Back to Softkitchen](../README.md) · [Kernel walkthrough](KERNEL.md) · [Kernel architecture](ARCHITECTURE.md)

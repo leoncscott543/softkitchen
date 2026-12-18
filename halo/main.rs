@@ -1,4 +1,4 @@
-//! First Halo kernel experiment. Build the C fixture on every launch, then
+//! First Halo kernel experiment. Build the sibling C project on every launch, then
 //! supervise one native process. See KERNEL.md for the layout and guarantees.
 
 use std::{env, fs, io, path::Path, process};
@@ -6,7 +6,7 @@ use std::{env, fs, io, path::Path, process};
 fn main() -> io::Result<()> {
     let halo = env::current_exe()?;
     let build = halo.parent().expect("Halo has an executable directory");
-    let source = build.join("../halo/fixtures/hello.c");
+    let source = build.join("../hello-world/main.c");
     let product = build.join(format!("hello{}", env::consts::EXE_SUFFIX));
     let candidate = build.join(format!(
         "hello-{}{}",

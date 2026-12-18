@@ -1,8 +1,8 @@
 # Softkitchen
 
-*An open-source experiment in keeping humans close to the software their agents build.*
+*What if the place where you use a piece of software could also be the place where you make it?*
 
-[Run the kernel](halo/KERNEL.md#run-it) · [Software Singularity](halo/README.md#software-singularity) · [Architecture](halo/ARCHITECTURE.md) · [License](#license)
+[Why Kitchen](KITCHEN.md) · [Journal](JOURNAL.md) · [The Software Singularity](SINGULARITY.md) · [Halo](halo/README.md) · [Software universality](universality/README.md) · [License](#license)
 
 I keep hearing about software factories. I want a kitchen.
 
@@ -12,7 +12,7 @@ A kitchen starts with different questions. Who's coming over? What do they love?
 
 A taco truck, a Michelin-starred restaurant, and your grandmother's kitchen can all make the best meal of your life. The ingredients, the budget, the neighborhood, the culture, the cook's taste, and the people at the table all have something to do with what *best* means.
 
-I want to build a software kitchen for humanity. I'm calling it **Softkitchen**.
+I want to build a software kitchen for humanity. I'm calling it **Softkitchen**. It's an open-source project to rethink what coding, architecture, and engineering mean when people and their agents can shape a product together as it runs.
 
 ## The chef can still cook
 
@@ -22,43 +22,74 @@ But there's a kind of understanding you get from doing the work. You know which 
 
 **How much labor you delegate and how closely you know your product should be independent choices.**
 
-You should be able to taste the work in progress, change one ingredient, feel the difference, ask how it happened, or take over a station yourself. You should also be able to close every engineering tool and spend an afternoon with the people who use what you made.
+Often you discover what you want to make while you're making it. Often the person using it gives you a better idea. [Kitchen](KITCHEN.md) starts with the freedom to be there for both discoveries, however much work you hand off.
 
-## Farm to table, and back again
+## One real-time runtime
 
-Imagine you're making a music editor. You drag a note into place and hold still. The instant you lift your finger, it jumps one grid cell.
+I want to bring the whole software stack into reach from inside the running product. You and your agents should be able to start with something a person experiences, follow it through the source, compiler, binary, and ABI down to the machine instructions, change a decision together, and feel the difference back where you started.
 
-You want to start there, with the thing that felt wrong.
+That's the ambition behind [the Software Singularity](SINGULARITY.md). [Halo](halo/README.md) is the kernel we're building toward it. Today's [terminal](#try-halo) handles one small part of that work.
 
-1. **Taste it.** Play that gesture back. See the position the editor showed you and the position it saved.
-2. **Trace it.** Follow those two values into the running code, through the build, all the way back to a rounding decision hidden in a compiler flag.
-3. **Try it.** Have an agent prepare two variations. Play the same phrase with each. Pick up the implementation yourself if you want.
-4. **Serve it.** Put it in a musician's hands. Watch whether they still have to think about the grid when they're trying to think about music.
+## Try Halo
 
-The build can tell us which rule ran. The musician can tell us whether the instrument feels right.
+**One app, `Halo.exe`. One file for each project, like `hello-world.halo`.**
 
-## Start with one line of output
+Open `Halo.exe` on Windows. On Linux or macOS, run `chmod u+x ./Halo.exe && sh ./Halo.exe` in a terminal. The download can lose its execute permission. Paste the path to a trusted project and press Enter. A blank line selects the current directory. Halo uses the project's installed tools to build and run it, then watches for edits.
 
-The first [Halo kernel](halo/KERNEL.md) wraps a tiny C program. Build the Rust host once. Each time you launch it, Halo compiles the current C source and runs the resulting native executable. The entire product prints one line.
+When the first detected program starts, its `.halo` file appears beside the source. Save an edit in your editor and watch what happens. Press Enter to stop. Next time, give Halo the folder or the document. On Windows you can drag the document onto the app.
+
+To move a project, close Halo and take just the document to an empty folder. Opening it there recreates the saved files and resumes work. **The document contains local, unencrypted source history.** Only open projects you trust. Read the [built-in guide](halo/RELEASE.md) with `--readme` or export a copy with `--readme README.md`.
+
+From a source checkout, open Bash with Rust 1.85+ and a C compiler installed. The first launch builds Halo if a matching binary is missing. Try our [first program](hello-world/main.c).
+
+```sh
+./halo.sh hello-world
+```
+
+The program prints one line.
 
 ```text
 Hello World ! 1+ 1 = 2
 ```
 
-Where did the addition happen? In our build, Clang had already worked out the answer by the time it emitted LLVM IR. The [walkthrough](halo/KERNEL.md#where-did-the-addition-go) shows how to see that for yourself. Even here, looking only at the running program would miss part of the story.
+Change the first `1` inside the quotes to `9` and save. You'll see `9+ 1 = 2`. Undo that edit and change the calculation outside the quotes to `9 + 1`. You'll see `1+ 1 = 10`. Restore the file and press Enter to stop. For a single run, use `./halo.sh --once hello-world`.
+
+Where did the addition happen? In a separate inspection build, Clang had already worked out the answer by the time it emitted LLVM IR. The [walkthrough](halo/KERNEL.md#where-did-the-addition-go) shows how to see that for yourself. Even here, looking only at the running program would miss part of the story.
 
 ## What we're building toward
 
-- [Software Singularity](halo/README.md#software-singularity) is the research idea. Follow one thing you experience across the entire stack without losing track of which build, run, or moment you meant.
+- [The design manifesto](AGENTS.md) gives the people and agents working here six questions to bring to a design decision.
 - [The law of continuity](halo/ARCHITECTURE.md#the-law-of-continuity) starts with a promise. Once the product works, you should be able to break the next build and still use the last one.
 - [The five layers of Halo](halo/ARCHITECTURE.md#five-layers) explain how Core, Engine, Memory, and View surround the fifth layer, the working product itself.
-- [The jumping note experiment](halo/EXPERIMENT.md) reproduces the rounding problem independently of the kernel. Its two builds give us a [test for a future live viewport](halo/ARCHITECTURE.md#incremental-views).
+- [Hot Skillet](hotskillet/README.md) is our design for an agent context runtime. How much better could our agents get at making software if they could query everything we've learned about it in the time it takes to ask?
 
-The build-and-run loop and the native experiments work today. Continuous observation, recovery across bad launches, and a shared history for humans and agents are still research goals.
+The [terminal supervisor](halo/cli.rs) can keep a live process through a failed compile or syntax check. Recovery across bad launches, instruction-level observation and a shared history for humans and agents are still research goals.
+
+## Portability and releases
+
+[Software universality in the age of the Great Software Revolution](universality/README.md) explains why we want Halo to work wherever people write software. The [workflow](.github/workflows/halo.yml) reads the [release targets](scripts/targets.json) on pull requests and manual runs.
+
+| What CI checks | Platforms |
+| --- | --- |
+| Builds and runs the terminal integration suite | Windows x86, x64 and Arm64, macOS Intel and Apple silicon, Linux GNU x64 and Arm64 |
+| Checks static linking and runs Halo under QEMU to build and run C on the host | Linux musl x86, x64, Arm hard-float, Armv7 hard-float, Arm64 and RISC-V 64 |
+| Links with the NDK and inspects the ELF header | Android API 24, Armv7, Arm64, x86 and x64 |
+| Checks Rust compilation only, without packaging | FreeBSD x86, x64 and Arm64, NetBSD x64, illumos x64, Linux GNU PowerPC64LE, s390x and LoongArch64. Solaris x64 checks just the first C host written in Rust. |
+| Uses Halo on a host to compile bare-metal object files | Thumbv6-M, Thumbv7E-M hard-float and RV32IMAC |
+
+The Linux x64 integration job requires all language tests. The [host checks](halo/test_cli.py) cover project detection, explicit commands, failed builds, recovery and shutdown. The [original Rust host](halo/KERNEL.md), CMake and [bare-metal fixture](halo/fixtures/embedded.rs) have separate checks. Board flashing, physical device tests and package signing are outside this workflow.
+
+The [portable launcher](scripts/portable.c) uses [Cosmopolitan](https://github.com/jart/cosmopolitan) to carry the native builds in one executable. It unpacks the matching program into a private temporary folder, starts it and cleans up on normal exit. The Unix loader can cache a small helper in your home directory. Startup needs a location that allows execution. Windows Arm64 needs x64 compatibility to start the launcher. Apple silicon may need the command line developer tools for its first launch. The [shell fallback](scripts/portable.sh) for 32-bit Linux and RISC-V needs `unzip` or Python 3.
+
+If the host cannot start the launcher, including 32-bit Windows, open the same file as a ZIP archive. The native programs are under `halo-universal/bin`. The extracted folder also has `halo.cmd` for Windows and `halo` for Bash. Android builds target terminal environments. The embedded fixture runs through the host toolchain.
+
+The [packager](scripts/package.py) verifies the target set, binary contents, permissions and guide. CI tests the assembled file on Windows, Linux and macOS and checks that every required job passed. Download `Halo.exe` and its SHA-256 checksum from the `halo-distribution` artifact. Individual platform builds remain available as CI artifacts.
 
 I want our shared experience of making and using software to be more fun, more creative, and more human. There's a lot more to being alive than being productive.
 
 ## How to get involved
+
+Read [Project cleanliness](CLEANLINESS.md) for how we organize directories, modules, types, and functions as the kitchen grows.
 
 Try the [kernel smoke test](halo/KERNEL.md#check-the-boundary), or bring a small example from a toolchain you know well. Where did you lose the connection between what you wrote and what you experienced? A reproducible case where the proposed model gives the wrong answer is especially useful.
 

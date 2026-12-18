@@ -1,0 +1,187 @@
+HALO SUBSTRATE BOUNDS
+
+01  How far can one graph reach?
+
+  The smallest project can be empty. Its first evidence can be one datum or
+  one operation, with no connections yet. A connection needs two endpoints.
+
+  At the other extreme, a system of systems can expose its own inputs,
+  outputs and effects and become one component of a larger system. Repeat
+  that step without changing the identities of the parts.
+
+  Axis              Smallest case                   Wider case
+  Meaning           One mark or opaque value        Intent, participants, experience and consequences
+  Representation    A bit or one signal sample      Source, generated systems, models and physical devices
+  Behavior          One rule, even if never run     Cooperating programs, services, people and feedback
+  Space             No known location               Many replicas, devices, address spaces and hosts
+  Time              One fact of unknown date        Concurrent histories and streams without an end
+  Visibility        One surviving observation       All evidence within a declared scope and resolution
+  Composition       One unconnected member          Nested, shared, cyclic and changing membership
+
+  No mandatory language, source file, compiler, binary, OS, address, clock,
+  observer process or common machine. The model imposes no fixed depth.
+  Every actual capture has finite resolution, resources and authority.
+
+02  The external input boundary
+
+  02.01  Choose a subject. A build flag enters the compiler. A byte enters the product. A probe event enters Halo.
+  02.02  Start at the first evidenced crossing. A read result may be the only surviving fact.
+  02.03  Distinguish what was offered, buffered, delivered, consumed and used to produce an effect.
+  02.04  A key press, input-method edit, paste, accessibility action and replay can produce the same text.
+  02.05  Keep source claims at their evidence level. A delivered character alone cannot identify a person or a key.
+  02.06  Include implicit inputs when relevant, such as time, configuration, randomness, scheduling and shared state.
+  02.07  Record final effects separately. A successful send does not establish receipt, display or human understanding.
+  02.08  Proposed default for enabled probes - local, project-scoped event metadata with an allowlist of fields.
+  02.09  Raw input is opt-in by channel and field. Exclude unrelated keyboard, clipboard and desktop activity.
+  02.10  An event may survive with a withheld payload. Record replay limits and avoid retaining a revealing digest.
+
+  Use the same DID, FPID and connection primitives in both directions.
+  See data.txt 18.13 through 18.19 and connections.txt section 14.
+
+03  Two experiments at the boundary
+
+  Observed on Windows x86-64 with the Rust host and Clang 22.1.8, C17, -O0.
+  These are separate disposable builds. The originals in data.txt 39 retain
+  their own identities. Printed lines below omit the final CR and LF.
+
+  A. Same program, different sources of input
+
+  A temporary version of hello-world/main.c read one character with getchar,
+  returned status 7 on EOF and used the decimal digit as the left operand.
+  The label stayed fixed. Halo built the program. The harness then launched
+  the same executable directly for all five trials.
+
+  Channel    Offered bytes    Output                          Exit
+  Pipe       1                Hello World ! 1+ 1 = 2          0
+  File       1                Hello World ! 1+ 1 = 2          0
+  Pipe       9                Hello World ! 1+ 1 = 10         0
+  Pipe       none, closed     no stdout                       7
+  Pipe       17               Hello World ! 1+ 1 = 2          0
+
+  Product SHA-256  d02271004763af803dd5220eea72af81a31244621db3cdf61711dd759ec4cabe
+  Observed - the harness supplied the channels and bytes and collected the results.
+  Derived - the C expression used the first digit. The number of bytes fetched
+  by the runtime into its own buffer was outside this observation.
+
+  B. Different programs, same code bytes
+
+  Each trial started from the original hello-world/main.c in a temporary
+  project. Change one occurrence, run Halo, then compare the raw PE .text
+  section byte for byte with the original trial.
+
+  Edit                       Output                          Same .text
+  Original                   Hello World ! 1+ 1 = 2          baseline
+  Label only, 1 to 9         Hello World ! 9+ 1 = 2          yes
+  Arithmetic only, 9 + 1     Hello World ! 1+ 1 = 10         no
+  Arithmetic only, 2 + 0     Hello World ! 1+ 1 = 2          yes
+
+  The label edit changed .rdata while all 89,600 raw .text bytes matched.
+  The 2 + 0 edit preserved both .text and stdout despite a different source.
+  An empty source then failed to link. The previous file stayed byte-identical
+  and ran directly. These results apply to these builds only.
+
+  A code hash alone cannot select the source, inputs or behavior of a run.
+
+04  Composition checks
+
+  The remaining cases are design checks for adapters. Each gives a situation
+  and the answer the kernel must preserve. They are independent of the host,
+  language and storage layout. They do not claim implemented capture.
+
+  04.01  Empty project - zero members is valid. No product or placeholder execution is required.
+  04.02  Isolated evidence - retain one data item or operation with no invented producer or consumer.
+  04.03  Zero ports - distinguish a known no-op, a source, a sink and an operation with unknown ports.
+  04.04  Repeated operand - the same value can occupy both argument slots. Keep both uses.
+  04.05  One to many - retain each recipient, its selected slice and its own delivery outcome.
+  04.06  Many to one - keep contributors and roles, including duplicates, order and unknown contributors.
+  04.07  Many to many - record the shared step and only those pairwise dependencies supported by evidence.
+  04.08  Unbound port - describe a partial design before every dependency, type or implementation exists.
+  04.09  Unit mismatch - a producer emits 2 seconds. A consumer expects milliseconds. Convert explicitly to 2000 or reject the binding.
+  04.10  Shape mismatch - equal byte lengths can hide different layouts, ranks, encodings, byte orders or coordinate systems.
+  04.11  Lifetime mismatch - a borrowed slice cannot outlive its owner. Record a copy, lease or failed binding.
+  04.12  Protocol mismatch - check order, rate, framing, cancellation, backpressure, effects and ownership on each side.
+  04.13  Hidden member - preserve the public IDs and evidence boundary when opening or closing a component view.
+  04.14  Shared member - two consumers share one computation. Count it once in their union and preserve both uses.
+  04.15  Substitution - equal outputs on one input leave other inputs, timing, errors and effects untested.
+  04.16  Feedback - keep the cyclic definition and distinct occurrences. An open or stalled loop has no implied final value.
+  04.17  Changing membership - resolve a component or dependency at the chosen revision. Keep former members addressable.
+  04.18  Unknown adapter - preserve original terms, units, payload policy and IDs. Mark unsupported interpretation explicitly.
+
+05  Intent, translation and execution checks
+
+  05.01  Human preference - keep a person's report distinct from an agent's interpretation and a measured outcome.
+  05.02  Conflicting goals - retain both participants, their criteria and any explicit resolution.
+  05.03  Remote service - keep request, response and known external effect even if the implementation is private.
+  05.04  Declarative rule - keep the rule, bindings and result without requiring a procedural call stack.
+  05.05  Invalid draft - retain raw bytes, missing pieces and diagnostics before a complete parse or first run.
+  05.06  Non-text program - preserve a circuit, diagram, table, machine image or learned parameter set in its native coordinates.
+  05.07  Ambiguous decoding - preserve the original bits and competing parses. A later decoder adds an interpretation.
+  05.08  Generated source - retain macro spelling, expansion site, generator inputs and synthetic regions without a source line.
+  05.09  Optimization - a fold can leave a constant with no runtime addition. Elimination needs evidence of removal.
+  05.10  Code generation - distinguish legal choices, estimated costs, selected lowering and measured behavior.
+  05.11  Reused artifact - a cache hit reuses bytes. It does not execute every recorded step again.
+  05.12  Dynamic code - record writer, published revision, executed range and validity when the same address gets new code.
+  05.13  Binary only - permit observed instructions and module offsets with missing symbols, source or build history.
+  05.14  Probabilistic run - preserve the observed draw and outcome. Input equality alone supplies no deterministic replay guarantee.
+  05.15  Failed promotion - preserve the last verified product, compatible state and failure evidence alongside the candidate.
+
+06  Physical and temporal checks
+
+  06.01  No storage - a symbolic expression or eliminated value may have no runtime address.
+  06.02  Split representation - a value can span registers and memory. Return each known piece and the missing bits.
+  06.03  Cross-page value - translate each page separately. One visible frame proves only its own slice.
+  06.04  Shared backing - keep multiple virtual aliases. A copy-on-write split ends only the affected mapping.
+  06.05  Reuse - a new occupant at the same address gets a fresh lifetime. Test the exact boundary instant.
+  06.06  Device memory - preserve host, guest and device coordinates independently. Carry unknown translation stages.
+  06.07  Observer copy - the address of Halo's record identifies its storage. It says nothing about the observed value's location.
+  06.08  Speculation - distinguish issued, squashed and retired work. Report a model estimate separately from a measured event.
+  06.09  Read with effects - a device read may clear state. Track the disturbance and avoid blindly repeating the read.
+  06.10  Saturated sensor - report the calibrated limit and direction. The true extreme remains unknown.
+  06.11  Continuous or probabilistic system - record the sampling basis, window and uncertainty. Leave unobserved states open.
+  06.12  Equal samples - a value can change and return between readings. No continuity claim follows from endpoint equality.
+  06.13  Migration - use deltas within one counter domain. Split at restart, reset or uncertain rollover and expose lost work.
+  06.14  No common clock - keep local order and known dependencies. Unrelated streams can remain unordered.
+  06.15  Tied timestamps - preserve distinct occurrences. A display tie-breaker supplies no causal evidence.
+  06.16  Start or end missing - preserve a partial interval. Do not substitute a zero duration or an infinite lifetime.
+
+07  Faults, effects and independent histories
+
+  07.01  Reimport - merging A with A preserves one copy of each authoritative claim and all independent witnesses.
+  07.02  Regrouping - importing A, B and C in any order or grouping preserves the same claims, conflicts and unresolved keys.
+  07.03  Key collision - quarantine conflicting payloads. Keep dependent conclusions disputed until resolution.
+  07.04  Restore or clone - the same PID, local tick and sequence can recur. Fresh issuance epochs distinguish the branches.
+  07.05  Late delivery - a receive can arrive before its known send in the index. Flag the missing dependency until it arrives.
+  07.06  Concurrent writers - preserve both versions and the conflict. A merge names its parents and resolution.
+  07.07  Torn write - a four-byte attempt changes two bytes. Preserve the affected range and unknown durability.
+  07.08  Failed transaction - distinguish proposed, visible, committed, rolled-back and externally irreversible effects.
+  07.09  Lost acknowledgment - one request retried twice has three attempts. Count only independently established effects.
+  07.10  Stream boundary - separate an empty item, no item yet, EOF, cancellation, timeout, error and lost observation.
+  07.11  Coalescing - one paste can supply many characters. Many events can become one callback. Keep the supported grouping.
+  07.12  Correction - preserve the original answer as known then and the revised answer now. Do not backdate discovery.
+  07.13  Control cycle - reject a strict causal cycle among definite occurrences. Keep contradictory reports available for review.
+  07.14  Replay - give the trial a new run ID, record substitutions and block unintended external effects.
+
+08  Limits of observation and scale
+
+  08.01  Missing payload - distinguish redacted, expired, unsupported, never collected and lost. Never infer zero from these states.
+  08.02  Retention - a reference can outlive its payload. Never silently retarget it to a newer version.
+  08.03  Permission change - recheck visibility when reading a view, index, export or bookmark. Preserve access boundaries on merge.
+  08.04  Address or ID exhaustion - detect overflow before publishing a range or key. Split, start a new epoch or report a limit.
+  08.05  Endless input - expose a finite prefix, stream positions and gaps. Never require a last event to start a query.
+  08.06  Slow reader - expose dropped ranges and lag. Stop resolving facts that depend on missing mapping history.
+  08.07  Large graph - bound traversal by scope and budget. Return a continuation or explicit truncation with unresolved branches.
+  08.08  Observer recursion - give the observer a subject and budget. Record the stop reason without demanding another probe.
+  08.09  Measurement overhead - compare compatible trials and retain observer cost, shared cost and unassigned work separately.
+  08.10  No matching event - report zero only for the quantity and interval completely covered by the observation.
+  08.11  Unknown denominator - give the observed counts and gaps. A percentage needs a known population.
+  08.12  Future substrate - retain the narrowest supported facts. Publish the adapter's unhandled cases with its capabilities.
+
+09  What a claim of completeness must name
+
+  Subject and version, participants, input and effect boundaries, selected layers,
+  observation unit, time window, producer positions, expected coverage, actual
+  evidence, resolution, uncertainty, missing ranges and resource limits.
+
+  Example - all 24 bytes received on stdout in R1 are listed in data.txt.
+  That covers the captured stream. It leaves the number of internal writes,
+  instruction history and physical memory locations unresolved.

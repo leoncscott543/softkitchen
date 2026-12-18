@@ -1,0 +1,95 @@
+--- a/ape/ape.S
++++ b/ape/ape.S
+@@ -1055,3 +1055,4 @@
+ 	.long	0			// LoaderFlags
+-	.long	2			// NumberOfDirectoryEntries
++	.long	(.Ldirend-.Ldirs)/8	// NumberOfDirectoryEntries
++.Ldirs:
+ 	.long	0,0			// ExportsDirectory
+@@ -1059,2 +1060,16 @@
+ 	.long	ape_idata_idtsize	// ImportsDirectorySize
++#ifdef APE_RESOURCE_FILE
++	.long	RVA(.Lrsrc)		// ResourcesDirectory
++	.long	.Lrsrcend-.Lrsrc	// ResourcesDirectorySize
++	// Keep a standard PE32+ table. With only three entries, the x64
++	// launcher on Windows Arm can exit before main on repeat runs.
++	.zero	8 * (16 - 3)
++	.pushsection .rodata.rsrc,"a",@progbits
++	.balign	8
++.Lrsrc:
++	.incbin	APE_RESOURCE_FILE
++.Lrsrcend:
++	.popsection
++#endif
++.Ldirend:
+ 	.endobj	ape_pe,globl
+--- a/tool/build/apelink.c
++++ b/tool/build/apelink.c
+@@ -39,2 +39,5 @@
+ #include "libc/nt/struct/imagentheaders.internal.h"
++#include "libc/nt/struct/imageresourcedataentry.internal.h"
++#include "libc/nt/struct/imageresourcedirectory.internal.h"
++#include "libc/nt/struct/imageresourcedirectoryentry.internal.h"
+ #include "libc/nt/struct/imagesectionheader.internal.h"
+@@ -869,2 +872,33 @@
+ 
++// Resolve the .rsrc section produced by GNU windres. Directory references
++// stay relative to the root. Only payload references become image RVAs.
++static void LinkPeResources(const char *path, char *root, size_t size,
++                            uint32_t base, size_t at, int level) {
++  struct NtImageResourceDirectory *dir;
++  struct NtImageResourceDirectoryEntry *entries;
++  if (at % 4 || at > size || size - at < sizeof(*dir))
++    Die(path, "invalid PE resource directory");
++  dir = (void *)(root + at);
++  entries = (void *)(dir + 1);
++  size_t n = dir->NumberOfNamedEntries + dir->NumberOfIdEntries;
++  if (n > (size - at - sizeof(*dir)) / sizeof(*entries))
++    Die(path, "truncated PE resource directory");
++  for (size_t i = 0; i < n; ++i) {
++    size_t child = entries[i].OffsetToDirectory;
++    if (entries[i].DataIsDirectory) {
++      if (level >= 2)
++        Die(path, "expected resource type, name and language");
++      LinkPeResources(path, root, size, base, child, level + 1);
++    } else {
++      struct NtImageResourceDataEntry *data;
++      if (child % 4 || child > size || size - child < sizeof(*data))
++        Die(path, "invalid resource data entry");
++      data = (void *)(root + child);
++      if (data->OffsetToData > size || data->Size > size - data->OffsetToData ||
++          ckd_add(&data->OffsetToData, data->OffsetToData, base))
++        Die(path, "invalid resource data range");
++    }
++  }
++}
++
+ void FixupPeImage(char *map, size_t size,       //
+@@ -928,2 +962,15 @@
+   }
++
++  if (pe->OptionalHeader.NumberOfRvaAndSizes > kNtImageDirectoryEntryResource) {
++    struct NtImageDataDirectory *res =
++        pe->OptionalHeader.DataDirectory + kNtImageDirectoryEntryResource;
++    if (res->Size) {
++      char *root = GetPeRva(map, pe, res->VirtualAddress);
++      if (!root || root < map || (size_t)(root - map) > size ||
++          res->Size > size - (root - map) ||
++          ckd_add(&res->VirtualAddress, res->VirtualAddress, rva_skew))
++        Die(path, "invalid PE resource range");
++      LinkPeResources(path, root, res->Size, res->VirtualAddress, 0, 0);
++    }
++  }
+ 
+@@ -1956,3 +2003,4 @@
+     }
+-    p = stpcpy(p, "o=$(command -v \"$0\")\n");
++    // An explicit shell can read a download without an executable bit.
++    p = stpcpy(p, "o=$(command -v \"$0\") || o=$0\n");
+ 
+@@ -1969,3 +2017,4 @@
+     if (loaders.n) {
+-      p = stpcpy(p, "t=\"${TMPDIR:-${HOME:-.}}/.ape-" APE_VERSION_STR "\"\n"
++      // Keep the loader in the user cache even when TMPDIR is the project.
++      p = stpcpy(p, "t=\"${HOME:-${TMPDIR:-.}}/.ape-" APE_VERSION_STR "\"\n"
+                     "[ x\"$1\" != x--assimilate ] && "

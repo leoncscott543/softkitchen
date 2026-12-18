@@ -1,0 +1,360 @@
+HALO CONNECTION CANON
+
+See bounds.txt for the limits of a claim and the tests for composing independent systems.
+
+01  One connection
+
+  A connection is one claim about two immutable identities.
+  Every connection has a Data ID of its own. Another connection can refer to it.
+
+  Preview of the three records in section 09
+
+  ID    From    Relation     To      Role       Context
+  H04   L       input        F1      left       Meaning
+  H05   R       input        F1      right      Meaning
+  H06   F1      output       D1      result     Meaning
+
+  In the Hello World example, L and R both have the value 1. Their roles differ.
+  Start at D1, follow H06 backward and ask which inputs F1 took. The same
+  three connections answer the question in either direction.
+
+02  The keys
+
+  02.01  DID - immutable identity of data, including a connection, context or relation definition.
+  02.02  FPID - immutable identity of an operation definition or a particular occurrence of one.
+  02.03  ID - the DID of this assertion. A second witness can make a separate assertion.
+  02.04  From - the subject of the claim, a DID or FPID.
+  02.05  Relation - the DID of a versioned meaning, including allowed endpoint kinds and direction.
+  02.06  To - the object of the claim, a DID or FPID.
+  02.07  Role - a typed port, field, slice, ordinal or other qualifier. Repeated uses stay distinct.
+  02.08  Context - a DID shared by claims with the same scope, validity and evidence.
+
+  An authoritative key includes its kind, issuing namespace and unique local key.
+  Start a new issuance epoch if a restore or rollover could repeat a key.
+  Keys never change meaning or get reassigned.
+  A repeated ID with identical contents is a retry. Conflicting contents are an error.
+  Keep original keys when joining stores. Local integer handles may be remapped.
+  The same endpoints can have many relations, roles, witnesses and times.
+
+03  Four possible directions
+
+  03.01  DID  to DID   - a byte belongs to a file, a copy represents a value, a page maps to a frame.
+  03.02  DID  to FPID  - a value feeds a function, source text denotes an addition, a signal triggers work.
+  03.03  FPID to DID   - a function returns a value, a build emits an image, a probe records a sample.
+  03.04  FPID to FPID  - an activation instantiates a definition, a compiler transforms an operation.
+
+  A program can be data and define behavior. Connect the bytes to the operation
+  they represent. Give each execution its own FPID, including recursive calls.
+
+04  Shared vocabulary
+
+  X means either key kind. D means a DID. F means an FPID.
+  Read each row from left to right. The role narrows the meaning.
+
+  part           X  X    The first is a constituent of the second.
+  revision       X  X    A new version descends from an earlier version of the same kind.
+  instance       F  F    An occurrence realizes a particular definition.
+  represents     D  X    These symbols, bytes or other data encode the second endpoint.
+  input          X  F    An operation takes the first endpoint in the stated role.
+  output         F  X    An operation yields the second endpoint in the stated role.
+  triggers       X  F    This occurrence caused a later operation to start.
+  precedes       X  X    An ordering is known in this scope. Causation needs separate evidence.
+  corresponds    X  X    An alignment is supported under a stated interpretation.
+  equal          D  D    The values compare equal under the stated test. Both IDs survive.
+  measures       D  X    A measurement concerns this subject within a declared scope.
+  located        X  D    A representation occupies a scoped location during the stated validity.
+  maps           D  D    A range translates into another coordinate space under a stated mapping.
+  ends           D  D    An event closes the validity of an earlier connection at its effective time.
+  corrects       D  D    A new connection supersedes an earlier claim in the stated scope.
+  withdraws      D  D    A decision withdraws an earlier claim without supplying a replacement.
+
+  The relation names above stand for DIDs in the Halo vocabulary, version 1.
+  A role can refer to a DID for a richer qualifier. A change in a term's
+  meaning requires a fresh DID. Preserve the old term for earlier claims.
+
+  Domain terms can specialize these relations or introduce a new meaning.
+  Preserve the original term, producer, version and payload when importing.
+  An unknown relation stays traversable by ID. Give it semantics only when known.
+  A claim about a connection uses its DID as an endpoint, just like any other datum.
+  Keep unknown evidence explicit. A recorder can start with a raw record DID
+  without recursively recording how every supporting record was observed.
+
+05  Scope and time
+
+  05.01  Scope - exact subject, snapshot, build, run, experiment or comparison. Name both sides of a comparison.
+  05.02  Validity - snapshot, event, point sample or half-open interval [start, end) in a named clock or order.
+  05.03  Recording - issuer, stream and sequence when the claim became known. Keep this separate from validity.
+  05.04  Evidence - class from data.txt 03.08, supporting IDs, witness and method.
+  05.05  Uncertainty - unknown time, missing evidence, ambiguity, lost ranges and conflicting witnesses stay visible.
+  05.06  History - append endings, withdrawals and corrections. Retain the first claim and the later decision.
+  05.07  Query - select the validity of interest and the position reached in each relevant producer epoch.
+  05.08  Snapshot - check known dependencies across streams. Mark an omitted predecessor as a gap.
+  05.09  Concurrent corrections - keep conflicting alternatives until evidence or an explicit decision resolves them.
+
+  An ending says the world changed. A correction says our account changed.
+  A point sample covers one instant. An open mapping needs continuous evidence
+  through the requested time. A gap leaves later occupancy unresolved.
+  Preserve simultaneous claims if the evidence cannot select one.
+
+06  Composition
+
+  06.01  Many inputs or outputs - share one transformation FPID. Keep an edge per participant and role.
+  06.02  Pure association - use a group DID for a tuple with several participants and no action.
+  06.03  Elimination - preserve the consumed IDs and a recorded elimination decision. Silence proves nothing.
+  06.04  Synthesis - record a generated result and its producer even when no source expression exists.
+  06.05  Mutable state - separate the attempted write from visible changes. Link each resulting revision to known predecessors.
+  06.06  Repetition - keep the definition, issue a fresh occurrence and bind the actual inputs each time.
+  06.07  Translation - preserve the translator, its inputs, outputs and evidence for individual correspondences.
+  06.08  Partial knowledge - identify surviving data first. Unknown producers and missing steps may remain open.
+  06.09  Recursion - definitions may form cycles. Give each known iteration its own occurrence ID and each observation a DID.
+  06.10  Scale - share contexts and range descriptions. A byte can use its parent revision and offset as its key.
+  06.11  Empty cases - admit an empty graph, isolated identity or zero-port operation. A connection always has two endpoints.
+  06.12  Ports - identify the versioned contract of each input, output or effect. An unbound port may remain open.
+  06.13  Binding - check direction, meaning, type, units, multiplicity, lifetime, ordering and effects before claiming compatibility.
+  06.14  Conversion - identify an adapter as an operation. Preserve the original input, converted output and possible losses.
+  06.15  Composition - give a group a DID, its behavior an FPID where applicable, and its public ports stable roles.
+  06.16  Refinement - link internals to the group with part. Expanding a group preserves its public endpoints and evidence.
+  06.17  Import - union claims by authoritative key. Reordering and replaying the same imports must preserve the answer.
+  06.18  Conflict - retain all incompatible payloads for a reused key as disputed evidence. Do not select one by arrival order.
+  06.19  External reference - if a key is known but its record is missing, keep the reference unresolved until it arrives.
+  06.20  Unknown endpoint - record the observation alone when no key is known. Never join unrelated gaps by one shared ID.
+
+  If a pass consumes ten operations and emits three, the pass alone does not
+  prove that every input contributed to every output. Record narrower links
+  where the evidence supports them. This applies equally to a join, a shader
+  invocation, a spreadsheet recalculation or a human edit.
+
+07  Reading the connections
+
+  07.01  Forward - find the connection IDs indexed by From, then inspect their targets.
+  07.02  Reverse - find the same connection IDs indexed by To, then inspect their sources.
+  07.03  Location - intersect the ID or address range with its domain, lifetime, generation and evidence window.
+  07.04  Causality - follow supported dependencies in compatible scopes. Keep the evidence for each step.
+  07.05  Comparison - crossing an equality or correspondence can explain a match. It cannot establish execution.
+  07.06  Storage - either index can be rebuilt. Buffer offsets, row numbers and machine addresses may change.
+  07.07  Graph cycles - remember the visited IDs, direction and scope. Bound observation of the observer by policy.
+
+  A range can stand for a series of connections with consecutive local IDs.
+  Resolve an individual pair by its zero-based position in that series. A
+  correction names that one connection DID. The original range stays intact.
+
+08  Hello World keys and contexts
+
+  See data.txt sections 39 to 41 for the source, inspection, images, runs and byte IDs.
+  Names here are local to the first edition of this example. H01 and the other
+  connection labels are DIDs. The entries in section 01 are a preview of H04 to H06.
+  Each example is a separate stream. Connection numbers give publication
+  order within that stream. They say nothing about elapsed time.
+
+  L and R    DIDs for the left and right integer operands, each with numeric value 1.
+  Format     DID for the decimal conversion in S at byte range [70, 72).
+  Digit      DID for the character 2 predicted by formatting D1.
+  Newline    DID for the logical newline from the escape at [72, 74).
+  Arg        DID for the constant argument in inspection IR I1.
+  Compile    FPID for the separate inspection invocation that emitted I1.
+  Emit       FPID for producing inspection object I2 from I1.
+  Child      FPID for the product launch within R2, derived from the host's control flow.
+  Elapsed    DID for the outside reader's 18,433,200 ns elapsed window around R1.
+  Kernel     DID for R1's Windows kernel CPU time, 156,250 units of 100 ns.
+
+  Meaning    Derived for source snapshot S by C semantics, data.txt 39.03 to 39.11.
+  Compare    Derived by comparing S with the reader's bytes O in R1, data.txt 40 and 41.
+  Direct     Observed at the boundary of R1, data.txt 39.04, 39.15 and 39.17.
+  Hosted     Observed at the boundary of R2, data.txt 39.16, 39.18 and 39.19.
+  HostPath   Derived for R2 from halo/main.rs and data.txt 39.18 to 39.20.
+  Both       Derived by comparing the separate O and P captures byte for byte.
+  Inspect    Observed in the separate inspection of I1 and I2, data.txt 39.12 and 39.13.
+  InspectS   Derived by matching the value in I1 to the C expression in S.
+  Timing     Observed in the R1 trial on 2026-12-15, outside timer and OS process counters.
+             These single-run values have different boundaries and limited resolution.
+
+09  Hello World connections
+
+  ID    From        Relation       To          Role             Context
+  H01   S077        represents     L           decimal          Meaning
+  H02   S081        represents     R           decimal          Meaning
+  H03   S079        represents     F1          operator         Meaning
+  H04   L           input          F1          left             Meaning
+  H05   R           input          F1          right            Meaning
+  H06   F1          output         D1          result           Meaning
+  H07   S070        part           Format      marker           Meaning
+  H08   S071        part           Format      conversion       Meaning
+  H09   Format      input          F2          format           Meaning
+  H10   D1          input          F2          argument         Meaning
+  H11   F2          output         Digit       decimal          Meaning
+  H12   Digit       corresponds    O021        character        Compare
+  H13   S072        input          F3          escape-start     Meaning
+  H14   S073        input          F3          escape-code      Meaning
+  H15   F3          output         Newline     logical          Meaning
+  H16   Newline     corresponds    O022        CR               Compare
+  H17   Newline     corresponds    O023        LF               Compare
+
+  H18   B1          input          R1          image            Direct
+  H19   R1          output         O           stdout           Direct
+  H20   B2          input          R2          image            Hosted
+  H21   R2          output         P           captured-stream  Hosted
+  H22   R2          triggers       Child       product-launch   HostPath
+  H23   O           equal          P           exact-bytes      Both
+  H24   Arg         part           I1          call-argument    Inspect
+  H25   I1          input          Emit        IR               Inspect
+  H26   Emit        output         I2          object           Inspect
+  H27   Arg         corresponds    D1          value            InspectS
+  H28   Elapsed     measures       R1          launch-to-drain  Timing
+  H29   Kernel      measures       R1          kernel-CPU       Timing
+
+  H21 associates the captured stream with the whole hosted run. The outside
+  reader saw 24 bytes while the host process was charged zero write bytes.
+
+  Three ranges of byte connections, each pair with its own stable key
+
+  H30 through H50   S049 through S069 correspond to O000 through O020 in order.
+                    One corresponds connection per pair, role literal, context Compare.
+  H51 through H74   O000 through O023 are each part of O.
+                    One part connection per byte, role byte offset, context Direct.
+  H75 through H175  S000 through S100 are each part of S.
+                    One part connection per byte, role byte offset, context Meaning.
+
+  H176  S           input          Compile     source           Inspect
+  H177  Compile     output         I1          IR               Inspect
+
+  Reverse from O021 through H12, H11, H10 and H06 to F1. H04 and H05 lead
+  to the two operands. H03 identifies the plus sign. The label's first 1
+  follows H44 from S063 to O014. It contributes nothing to F1.
+
+  H12 crosses from expected to observed. H27 crosses to a separate inspection.
+  There is no asserted path of production from I2 to B1. No claim places D1
+  in physical memory or establishes an addition executing during R1.
+
+10  Address reuse and correction, simulated
+
+  A and B are four-byte value DIDs. V is the range [0x1000, 0x1004) in one
+  address-space instance. M and N are distinct four-byte physical ranges in the
+  same machine boot. The clock is a logical tick. The simulation covers [10, 18).
+
+  First     Continuous virtual observation from tick 10, allocation generation 1.
+  Sample    A translation observed at tick 12 only, generation 1.
+  Release   The free event Free at tick 14, effective before reuse.
+  Second    Continuous virtual observation from tick 14, allocation generation 2.
+  Review    A later decoding of the tick 12 sample, recorded after the reuse.
+
+  ID    From        Relation       To          Role             Context
+  A01   A           located        V           bytes-0-3        First
+  A02   V           maps           M           physical         Sample
+  A03   Free        ends           A01         free             Release
+  A04   B           located        V           bytes-0-3        Second
+  A05   V           maps           N           physical         Review
+  A06   A05         corrects       A02         decode           Review
+
+  Publish A05 and A06 together. At publication A04, the tick 12 lookup
+  from A reaches M. After the correction it reaches N. Both historical answers
+  remain inspectable. At tick 13 the physical range is unknown. At tick 14
+  V holds B. Neither physical observation follows B into the new generation.
+
+11  System-wide time and cycle attribution
+
+  11.01  State change - known before and after DIDs, transition FPID if identified, stream, sequence and observed boundary.
+  11.02  Execution - run, thread lifetime, CPU residency interval, loaded image generation, PC range and code ID.
+  11.03  Elapsed time - named monotonic clock, start and end readings, frequency, units and uncertainty.
+  11.04  CPU time - running intervals and user or kernel accounting. Track blocked time and migration separately.
+  11.05  Hardware work - counter definition, CPU or device, event scope, privilege filter and raw readings.
+  11.06  Counter delta - same counter instance, start and end samples, wrap, reset, multiplexing and lost events.
+  11.07  Precision - exact boundary event, aggregate interval, sampled PC, reconstructed path or attribution estimate.
+  11.08  Correlation - calibration between clock domains, validity window, error bounds and ambiguous order.
+  11.09  Attribution - linked work, shared work, interrupts, observer cost, outside activity and unassigned remainder.
+  11.10  Coverage - observed hosts, cores, devices, processes, collection windows, exclusions and dropped ranges.
+
+  Record elapsed time, CPU cycles, reference cycles and retired instructions
+  separately. A cycle count cannot serve as a universal clock. Boundary probes
+  locate state changes. Scheduler events locate running threads. Binary samples
+  locate code. A join needs compatible lifetimes, address domains and clocks.
+
+  Split a migrating thread's work at each switch. Take differences within
+  each counter domain before combining compatible intervals. Never subtract a
+  reading on one core from a reading on another. Preserve off-CPU waits and
+  unassigned costs. For a state with no timing evidence, leave its cost unknown.
+
+  On Windows, one possible source is ETW context switches with supported
+  hardware counters. Another is a sample taken on a counter overflow.
+  Both need the module load history to connect PCs to the right binary.
+  No system-wide trace or hardware cycle count was collected for R1 or R2.
+
+12  Counter attribution, simulated
+
+  Window    CPU 3 in one boot, ticks [40, 50), one continuously enabled
+            core-cycle counter, readings Start = 1200 and Stop = 2100.
+  Compute   A derived result in that window, no reset, wrap or multiplexing.
+  Point     One sampled instruction pointer on CPU 3 at tick 44.
+  Slice     DID for the CPU interval. Delta is a computation FPID.
+  Cycles    DID for the difference, 900 core cycles. PC is the sample DID.
+  Site      DID for the sampled code position in one loaded image generation.
+
+  ID    From        Relation       To          Role             Context
+  T01   Start       input          Delta       begin            Window
+  T02   Stop        input          Delta       end              Window
+  T03   Delta       output         Cycles      difference       Compute
+  T04   Cycles      measures       Slice       core-cycles      Compute
+  T05   PC          measures       Site        sampled-PC       Point
+  T06   PC          measures       Slice       sample           Point
+
+  T04 supports 900 cycles for the interval. T05 alone supplies no cycle
+  count for Site. A missing switch or an uncalibrated clock stays a gap.
+
+13  Observing a connection, simulated
+
+  Loop      A simulation over the recorded Hello World comparison, iteration 1.
+  Trial     Isolated follow-up in the simulation, iteration 2.
+  Observe   FPID for reading H12. Finding is its output DID.
+  Check     FPID for comparing a candidate. Result is a fresh observation DID.
+
+  ID    From        Relation       To          Role             Context
+  Q01   H12         input          Observe     subject          Loop
+  Q02   Observe     output         Finding     evidence         Loop
+  Q03   Finding     triggers       Check       comparison       Trial
+  Q04   Check       output         Result      observation      Trial
+
+  A subsequent observation can name Q04. Retain the root episode, parent
+  action, iteration, authority and stop condition. Recording a connection
+  grants no authority to act on it or start another observation.
+
+14  External input
+
+  External is relative to a chosen subject. A pipe can cross the boundary
+  of the product while staying inside the project that launched it.
+
+  14.01  Identify the earliest evidenced crossing. An upstream producer can remain unknown.
+  14.02  Give each delivery a DID. Separate the payload DID when available. Repeated content can arrive twice.
+  14.03  Use input for what the operation actually takes, with the stage and slice in the role.
+  14.04  Use triggers only with evidence of activation. An input can be read long after a task starts.
+  14.05  A handler FPID can link to instructions. Its identity alone cannot identify the input's origin.
+  14.06  Replay creates a new delivery and run. Link them to the recorded originals under a replay context.
+
+  Example from bounds.txt section 03. P, F and T suffixes name three separate
+  trials of the same executable. These labels are local to this example.
+
+  SendP, SendF, SendT    Harness FPIDs for supplying a pipe, a file and a pipe.
+  OfferP, OfferF, OfferT DIDs for the offered byte sequences 1, 1 and 17.
+  FirstT, LastT          DIDs for the first and second byte occurrences in OfferT.
+  ReadP, ReadF, ReadT    FPIDs for the respective single-character C reads.
+  ValueP, ValueF, ValueT DIDs for the returned character values.
+
+  Harness    Observed by the local test harness at the program boundary.
+  Layout     Derived by splitting OfferT into its two byte occurrences.
+  CRead      Derived from the fixture and captured behavior. No instruction trace.
+  CompareIn  Derived by comparing the known test inputs across runs.
+
+  ID    From        Relation       To          Role             Context
+  U01   SendP       output         OfferP      pipe             Harness
+  U02   SendF       output         OfferF      file             Harness
+  U03   SendT       output         OfferT      pipe             Harness
+  U04   OfferP      equal          OfferF      exact-bytes      CompareIn
+  U05   FirstT      part           OfferT      offset-0         Layout
+  U06   LastT       part           OfferT      offset-1         Layout
+  U07   OfferP      input          ReadP       character        CRead
+  U08   OfferF      input          ReadF       character        CRead
+  U09   FirstT      input          ReadT       character        CRead
+  U10   ReadP       output         ValueP      returned         CRead
+  U11   ReadF       output         ValueF      returned         CRead
+  U12   ReadT       output         ValueT      returned         CRead
+
+  From ValueT, follow U12 and U09 back to FirstT. LastT belongs to the
+  offer. Whether a lower-level buffer fetched it remains unknown.

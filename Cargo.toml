@@ -15,6 +15,15 @@ path = "halo/cli.rs"
 name = "halo_core"
 path = "halo/core/lib.rs"
 
+[features]
+c-abi = []
+
+[[example]]
+name = "halo_abi"
+path = "halo/abi/lib.rs"
+crate-type = ["cdylib"]
+required-features = ["c-abi"]
+
 [[bench]]
 name = "pool"
 path = "halo/core/bench.rs"
@@ -47,7 +56,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+# Keep the distributed build portable. Release checks rely on unwinding
+# through cleanup guards. The local CPU override is opt-in.
 [profile.release]
+opt-level = 3
+incremental = false
+panic = "unwind"
 lto = "thin"
 codegen-units = 1
 strip = true

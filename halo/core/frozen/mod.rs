@@ -345,17 +345,25 @@ impl<'a> FrozenBytes<'a> {
     pub fn is_empty(&self) -> bool {
         self.end == self.start
     }
+    /// The suffix of one physical block, bounded to this record's range.
+    pub fn chunk_at(&self, offset: usize) -> Option<&'a [u8]> {
+        if offset >= self.len() {
+            return None;
+        }
+        let pos = self.start + offset;
+        let j = pos % BLOCK;
+        let n = (self.end - pos).min(BLOCK - j);
+        let start = u64_at(self.table, 8 * (pos / BLOCK)) as usize + j;
+        Some(&self.data[start..start + n])
+    }
+
     pub fn chunks(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
-        let mut view = *self;
+        let view = *self;
+        let mut pos = 0;
         std::iter::from_fn(move || {
-            if view.is_empty() {
-                return None;
-            }
-            let j = view.start % BLOCK;
-            let n = view.len().min(BLOCK - j);
-            let start = u64_at(view.table, 8 * (view.start / BLOCK)) as usize + j;
-            view.start += n;
-            Some(&view.data[start..start + n])
+            let chunk = view.chunk_at(pos)?;
+            pos += chunk.len();
+            Some(chunk)
         })
     }
     pub fn contiguous(&self) -> Option<&'a [u8]> {

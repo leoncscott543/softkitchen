@@ -13,6 +13,11 @@ pub(super) struct Index {
 
 impl Index {
     #[inline]
+    pub fn len(&self) -> usize {
+        self.run.len() + self.tail.as_ref().map_or(0, |v| v.len() as usize)
+    }
+
+    #[inline]
     pub fn push(&mut self, n: u32) {
         if self.run.end == 0 {
             self.run = n - 1..n;

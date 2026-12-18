@@ -129,6 +129,12 @@ On Linux or Windows, `share` prints a second terminal command for a read-only vi
 
 See [the file layout and ownership rules](core/frozen/README.md).
 
+## Run on this processor
+
+`cargo halo-native` builds the local CLI into `target/native/release`. It may use instructions other machines do not support. Use `cargo build --locked --release --bin halo` for a portable build. The [CPU comparison](MEASUREMENTS.md#live-and-frozen-queries) explains the choice. Both builds use the same data format.
+
+To read the same bytes from C, see [the borrowed C interface](abi/README.md). Its separate Zigbuild target leaves the normal CLI independent of Zig.
+
 ## Memory and limits
 
 - [Immutable blocks](core/bytes.rs) hold up to 64 KiB. One directory indexes whole bodies and individual blocks. A SHA-256 match selects a candidate for byte comparison. When a complete file also appears as a block of another file, both can use the very same bytes. Ranges share storage with the parent and may span blocks. `Prepared::shared` can adopt an exact-size allocation when every block is new. For a partial repeat, keep the missing blocks separately so a short edit cannot pin a second copy of the file. `Bytes::contiguous()` borrows one slice when possible. `chunks()` always borrows. A lease keeps its bytes alive. Bit zero is the low bit of byte zero.

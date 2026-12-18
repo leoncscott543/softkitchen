@@ -30,6 +30,26 @@ fn number(raw: &str) -> Result<u32, String> {
 }
 
 impl Query {
+    #[inline]
+    fn tags_only(&self) -> bool {
+        self.contains.is_none()
+            && self.evidence.is_none()
+            && self.relation.is_none()
+            && self.from.is_none()
+            && self.to.is_none()
+            && self.scope.is_none()
+            && self.source.is_none()
+            && self.body.is_none()
+            && self.series.is_none()
+            && !self.head
+    }
+
+    #[inline]
+    fn only_kind(&self) -> Option<Kind> {
+        let k = self.kind?;
+        (self.name.is_none() && self.ty.is_none() && self.tags_only()).then_some(k)
+    }
+
     /// Example: `kind=link rel=input to=41 after=10 at=99`. Quoted text permits spaces.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut q = Self::default();
@@ -164,6 +184,19 @@ impl Pool {
         let cut = q.at.unwrap_or(self.len).min(self.len).min(at);
         let hi = cut.min(through);
         let lo = q.after.max(after).min(hi);
+        if let Some(k) = q.only_kind() {
+            return Plan {
+                source: self.by_kind[k as usize].select(lo, hi),
+                exact: true,
+                tags_only: true,
+                keys: Keys {
+                    name: None,
+                    ty: None,
+                    line: None,
+                },
+                cut,
+            };
+        }
         let mut source = Source::run(lo..hi);
         let mut indexed = false;
         let mut exact = true;
@@ -230,16 +263,7 @@ impl Pool {
             && q.contains.is_none()
             && q.evidence.is_none()
             && (q.source.is_none() || cut == self.len);
-        let tags_only = q.contains.is_none()
-            && q.evidence.is_none()
-            && q.relation.is_none()
-            && q.from.is_none()
-            && q.to.is_none()
-            && q.scope.is_none()
-            && q.source.is_none()
-            && q.body.is_none()
-            && q.series.is_none()
-            && !q.head;
+        let tags_only = q.tags_only();
         Plan {
             source,
             exact,
@@ -375,6 +399,11 @@ impl Pool {
 
     #[inline]
     pub fn count(&self, q: &Query) -> usize {
+        if q.after == 0 && q.at.is_none_or(|at| at >= self.len) {
+            if let Some(k) = q.only_kind() {
+                return self.by_kind[k as usize].len();
+            }
+        }
         let plan = self.plan(q, 0, self.len, self.len);
         if plan.exact {
             plan.source.len
@@ -394,7 +423,7 @@ impl Pool {
             while i < end {
                 let b = self.pages[i / ROWS].batch(1);
                 let a = i % ROWS;
-                let z = (a + end - i).min(ROWS);
+                let z = (a + (end - i)).min(ROWS);
                 total.first_nanos.get_or_insert(b.nanos[a]);
                 total.last_nanos = Some(b.nanos[z - 1]);
                 total.rows += z - a;

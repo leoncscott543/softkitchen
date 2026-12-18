@@ -112,6 +112,10 @@ A file observation, instruction or measurement has its own ID. Each connection g
 
 ## Save one moment
 
+![The terminal holds row 880 while a new build reaches 1760. A one-bit change makes dinner for ten. Opening the saved file brings back dinner for two.](media/halo-history.gif)
+
+This is a condensed replay of a Windows x86-64 terminal session. The commands, counts, record IDs, operands and bits come from the CLI. The headings, highlighting and pauses are for reading. Only the public dinner fixture was used.
+
 From the repository root with Clang available, choose a new filename outside the fixture.
 
 ```sh

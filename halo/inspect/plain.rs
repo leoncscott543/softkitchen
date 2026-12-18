@@ -35,8 +35,8 @@ fn answer(
             let stats = p.stats();
             lines.push(view::summary(feed, p));
             lines.push(format!(
-                "{} bodies   {} B submitted   {} B reused   {} B columns   {} B postings   {} B address index",
-                stats.bodies,stats.logical_bytes,stats.logical_bytes-stats.unique_bytes,
+                "{} {}   {} B submitted   {} B reused   {} B columns   {} B postings   {} B address index",
+                stats.bodies,view::noun(stats.bodies,"body","bodies"),stats.logical_bytes,stats.logical_bytes-stats.unique_bytes,
                 stats.column_bytes,p.posting_bytes(),p.address_bytes()
             ));
         }
@@ -77,8 +77,9 @@ fn answer(
                         .zip(a.first_nanos)
                         .map_or(0, |(hi, lo)| hi - lo);
                     return Ok(format!(
-                        "{} rows   {} B in ranges   {span} ns between first and last   through #{}",
+                        "{} {}   {} B in ranges   {span} ns between first and last   through #{}",
                         a.rows,
+                        view::noun(a.rows, "row", "rows"),
                         a.bytes,
                         q.at.unwrap()
                     ));
@@ -87,7 +88,11 @@ fn answer(
                 if verb == "find" {
                     lines.extend(p.select(&q).take(32).map(|id| view::stream(p, id)));
                 }
-                lines.push(format!("{n} matches through #{}", q.at.unwrap()));
+                lines.push(format!(
+                    "{n} {} through #{}",
+                    view::noun(n, "match", "matches"),
+                    q.at.unwrap()
+                ));
             }
         }
         _ => {

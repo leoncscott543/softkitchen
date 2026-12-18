@@ -94,15 +94,15 @@ impl Live {
     fn ask(&mut self, cmd: &str, needle: &str) -> String {
         writeln!(self.child.stdin.as_mut().unwrap(), "{cmd}").unwrap();
         if cmd.starts_with("count ") && needle.starts_with(|c: char| c.is_ascii_digit()) {
-            let line = self.until("matches through");
+            let line = self.until(" through #");
             assert!(line.starts_with(needle), "{cmd}: {line}");
             return line;
         }
         let line = self.until(needle);
         // A find response ends with its own count. Consume it before the
         // next question so it cannot be mistaken for that question's answer.
-        if cmd.starts_with("find ") && !line.contains("matches through") {
-            self.until("matches through");
+        if cmd.starts_with("find ") && !line.contains(" through #") {
+            self.until(" through #");
         }
         line
     }
@@ -167,14 +167,14 @@ fn live_from_empty_hold_edit_query_resume_and_remove() {
     session.ask("pause", "held at #");
     p.save("note.txt", "two versions");
     session.ask(&format!("show {number}"), "one\\u{1b}[2J");
-    session.ask("count kind=file", "1 matches through");
+    session.ask("count kind=file", "1 match through");
     session.ask("live", "live");
     session.until("12 B  body=");
     session.ask("count kind=file", "2 matches through");
-    session.ask("count kind=file head", "1 matches through");
+    session.ask("count kind=file head", "1 match through");
     session.ask(
         &format!("count kind=file head at={number}"),
-        "1 matches through",
+        "1 match through",
     );
     fs::remove_file(p.0.join("note.txt")).unwrap();
     session.until("removed");
@@ -234,21 +234,21 @@ int main(void) {{
     p.put(header, "typedef struct { int value; } Count;\nstatic int answer(void){Count a={17}; return a.value;}");
     let mut session = Live::new(&p.0, &["--build", "--query", "kind=diagnostic"]);
     session.until("build complete");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     session.ask("count kind=object", "2 matches through");
     session.ask("count kind=operation name=fiction", "0 matches through");
-    session.ask("count kind=operation name=answer", "1 matches through");
+    session.ask("count kind=operation name=answer", "1 match through");
     session.ask(
         r#"count kind=field name=value source="build/answer file.h:1""#,
-        "1 matches through",
+        "1 match through",
     );
     session.ask(
         "count kind=operation source=main.c:7 name=answer",
-        "1 matches through",
+        "1 match through",
     );
     session.ask(
         "measure kind=operation source=main.c:7 name=answer",
-        "1 rows",
+        "1 row   ",
     );
     let member = session.ask("find kind=field name=value", "member");
     let field = member.split_whitespace().next().unwrap();
@@ -257,18 +257,18 @@ int main(void) {{
     let source = link.split_whitespace().next().unwrap();
     session.ask(
         &format!("count from={field} to={source} rel=corresponds"),
-        "1 matches through",
+        "1 match through",
     );
     session.ask("find rel=input name=dependency", "dependency");
     session.ask("pause", "held at #");
     p.save(header, "#error missing_answer\n");
     session.ask("live", "live");
     session.until("compiler failed");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     p.save(header, "static int answer(void){return 10;}");
     session.until("build complete");
     session.ask("count kind=image", "2 matches through");
-    session.ask("count kind=diagnostic type=failure", "1 matches through");
+    session.ask("count kind=diagnostic type=failure", "1 match through");
     session.ask("count kind=build", "3 matches through");
     session.ask(
         &format!("show {source}"),
@@ -339,8 +339,8 @@ fn passive_watch_recognizes_another_builders_object_once() {
     session.ask("count kind=line", "0 matches through");
     p.put("second.bin", bytes);
     session.until("same-bytes");
-    session.ask("count kind=object", "1 matches through");
-    session.ask("count op=mov type=x86_64", "matches through");
+    session.ask("count kind=object", "1 match through");
+    session.ask("count op=mov type=x86_64", " through #");
     session.quit();
     assert!(session.child.wait().unwrap().success());
 }
@@ -400,8 +400,8 @@ fn oversized_file_is_visible_as_a_gap() {
     drop(file);
     let out = p.once(&[]);
     assert!(out.contains("file-limit") && out.contains("large.bin"));
-    assert!(out.contains("0 B shared") && out.contains("1 gaps"));
-    assert!(out.contains("1 unresolved paths"));
+    assert!(out.contains("0 B shared") && out.contains("1 gap"));
+    assert!(out.contains("1 unresolved path"));
 }
 
 #[test]
@@ -414,11 +414,11 @@ fn recovering_a_path_keeps_the_gap_in_history() {
     let mut live = Live::new(&p.0, &[]);
     let row = live.until("file-limit");
     let gap = row.split_whitespace().next().unwrap();
-    live.ask("stats", "1 gaps   1 unresolved paths");
+    live.ask("stats", "1 gap   1 unresolved path");
     p.put("draft.bin", "readable");
     live.until("draft.bin  8 B");
     live.ask("count kind=gap head", "0 matches through");
-    live.ask("stats", "1 gaps   0 unresolved paths");
+    live.ask("stats", "1 gap   0 unresolved paths");
     live.ask(&format!("show {gap}"), "file-limit");
     live.quit();
     assert!(live.child.wait().unwrap().success());
@@ -470,10 +470,10 @@ fn voices_build() {
     println!("4,096 C functions. Start through build complete {elapsed:?}. {stats}. {memory}");
     session.ask("count kind=ir", "17 matches through");
     session.ask("count kind=object", "17 matches through");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     session.ask("find kind=field name=level", "member");
     if cfg!(target_arch = "x86_64") {
-        let line = session.ask("count kind=instruction", "matches through");
+        let line = session.ask("count kind=instruction", " through #");
         let n: usize = line.split_whitespace().next().unwrap().parse().unwrap();
         assert!(n >= 4096, "{line}");
         println!("{n} decoded instructions");

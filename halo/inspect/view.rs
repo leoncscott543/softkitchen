@@ -32,22 +32,31 @@ pub(super) fn clean(text: &str) -> String {
     out
 }
 
+pub(super) fn noun(n: usize, one: &'static str, many: &'static str) -> &'static str {
+    if n == 1 { one } else { many }
+}
+
 pub(super) fn summary(feed: &Feed, p: &Pool) -> String {
     let s = p.stats();
     let gaps = p.count(&Query {
         kind: Some(Kind::Gap),
         ..Query::default()
     });
+    let lost = feed.lost.load(Ordering::Relaxed);
+    let retries = feed.retries.load(Ordering::Relaxed);
     format!(
-        "{} records   {} files   {} B shared   {} gaps   {} unresolved paths   {} excluded   {} lost hints   {} read retries",
+        "{} {}   {} {}   {} B shared   {gaps} {}   {} unresolved {}   {} excluded   {lost} lost {}   {retries} read {}",
         s.records,
+        noun(s.records as usize, "record", "records"),
         s.files,
+        noun(s.files, "file", "files"),
         s.unique_bytes,
-        gaps,
+        noun(gaps, "gap", "gaps"),
         s.path_gaps,
+        noun(s.path_gaps, "path", "paths"),
         feed.excluded.load(Ordering::Relaxed),
-        feed.lost.load(Ordering::Relaxed),
-        feed.retries.load(Ordering::Relaxed)
+        noun(lost, "hint", "hints"),
+        noun(retries, "retry", "retries")
     )
 }
 

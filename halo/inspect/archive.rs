@@ -144,8 +144,10 @@ fn stream(p: Frozen<'_>, q: &Query, mode: &str) -> io::Result<()> {
     }
     writeln!(
         out,
-        "HALO  /  {n} matches   {bytes} B in ranges   {} records   {} B encoded columns   {} B shared payload",
+        "HALO  /  {n} {}   {bytes} B in ranges   {} {}   {} B encoded columns   {} B shared payload",
+        super::view::noun(n, "match", "matches"),
         p.len(),
+        super::view::noun(p.len() as usize, "record", "records"),
         p.stats().column_bytes,
         p.stats().payload_bytes
     )?;

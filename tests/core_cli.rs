@@ -515,7 +515,25 @@ fn navigate_an_appending_trace_from_a_line_to_a_bit_and_back() {
     session.ask("live", "live");
     session.until("trace complete");
     session.ask("count type=execution", "2 matches through");
+    session.ask("count source=main.py:2 type=execution", "2 matches through");
     session.ask("count rel=precedes", "1 match through");
+    let archive = private.0.join("observations.core.halo");
+    let query = "source=main.py:2 type=execution";
+    let captured = p.once(&[
+        "--events",
+        trace.to_str().unwrap(),
+        "--save",
+        archive.to_str().unwrap(),
+        "--query",
+        query,
+    ]);
+    let frozen = replay(&archive, query);
+    assert!(
+        captured.contains("LOAD_FAST")
+            && frozen.contains("RETURN_VALUE")
+            && frozen.contains("2 matches")
+    );
+    assert!(replay(&archive, "type=i64le").contains("x = -7"));
     p.save("main.py", "pass\npass");
     session.until("9 B  body=");
     session.ask("line main.py:2", "No recorded mapping");

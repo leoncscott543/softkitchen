@@ -283,9 +283,9 @@ fn inspect(p: &Pool, cut: u32, verb: &str, term: &str) -> Result<String, String>
             let bytes = lines
                 .bytes()
                 .slice(range.start..range.end.min(range.start + 512))
-                .unwrap()
-                .to_vec();
-            let text = String::from_utf8_lossy(&bytes);
+                .unwrap();
+            let data = bytes.as_slice();
+            let text = String::from_utf8_lossy(&data);
             out.push(format!(
                 "#{} {}:{} [{}..{})  {}",
                 file.number(),

@@ -54,8 +54,9 @@ pub(super) fn snippet(bytes: &halo_core::Bytes, start: usize, end: usize, max: u
     if start >= end {
         return String::new();
     }
-    let raw = bytes.slice(start..end).unwrap().to_vec();
-    let text = String::from_utf8_lossy(&raw);
+    let raw = bytes.slice(start..end).unwrap();
+    let data = raw.as_slice();
+    let text = String::from_utf8_lossy(&data);
     view::clean(&text.trim_end_matches(['\n', '\r']).replace('\t', "    "))
 }
 
@@ -580,17 +581,8 @@ impl Screen {
     }
 
     pub(super) fn stream_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
-        let query = self.query();
         let pos = self.page.position;
-        let count = if query
-            == (Query {
-                at: Some(self.painted),
-                ..Query::default()
-            }) {
-            Some(self.painted as usize)
-        } else {
-            None
-        };
+        let count = (self.page.query == Query::default()).then_some(self.painted as usize);
         self.title(
             buf,
             a,
@@ -600,11 +592,20 @@ impl Screen {
         );
         let start = self.window(buf, a, Pane::Stream, pos, count).start;
         let slots = a.height.saturating_sub(1) as usize;
-        let mut rows = p.select(&query).skip(start).peekable();
-        if rows.peek().is_none() {
+        let rows: smallvec::SmallVec<[Id; 32]> = if count.is_some() {
+            (start..start + slots)
+                .map_while(|i| self.stream_id(p, i))
+                .collect()
+        } else {
+            p.select_at(&self.page.query, self.painted)
+                .skip(start)
+                .take(slots + 1)
+                .collect()
+        };
+        if rows.is_empty() {
             put(buf, rest(row(a, 1), 2), "No matches. Esc clears.", QUIET);
         }
-        for (i, id) in rows.by_ref().take(slots).enumerate() {
+        for (i, &id) in rows.iter().take(slots).enumerate() {
             let (r, ink) = self.item(
                 buf,
                 row(a, i as u16 + 1),
@@ -647,7 +648,7 @@ impl Screen {
             if start > 0 {
                 put(buf, rest(row(a, 1), a.width - 1), "↑", QUIET);
             }
-            if rows.next().is_some() {
+            if rows.len() > slots {
                 put(buf, rest(row(a, a.height - 1), a.width - 1), "↓", QUIET);
             }
         }

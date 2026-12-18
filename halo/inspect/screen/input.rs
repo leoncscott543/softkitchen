@@ -347,11 +347,13 @@ impl Screen {
             Pane::Stream => {
                 self.hold();
                 let pos = self.page.position;
-                self.page.position = if delta < 0 {
+                self.page.position = if self.page.query == Query::default() {
+                    moved(pos, delta, self.painted as usize)
+                } else if delta < 0 {
                     pos.saturating_add_signed(delta)
                 } else {
                     pos + p
-                        .select(&self.query())
+                        .select_at(&self.page.query, self.painted)
                         .skip(pos + 1)
                         .take(delta as usize)
                         .count()

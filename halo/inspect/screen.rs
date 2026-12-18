@@ -143,11 +143,11 @@ impl Screen {
             .min(p.len())
     }
 
-    fn query(&self) -> Query {
-        Query {
-            at: Some(self.painted),
-            ..self.page.query.clone()
+    fn stream_id(&self, p: &Pool, position: usize) -> Option<Id> {
+        if self.page.query == Query::default() {
+            return p.id(self.painted.checked_sub(u32::try_from(position).ok()?)?);
         }
+        p.select_at(&self.page.query, self.painted).nth(position)
     }
 
     fn path(&self) -> &str {
@@ -295,8 +295,7 @@ impl Screen {
         self.tree.sync(p, self.painted);
         self.select_initial(p);
         let id = if self.page.stream {
-            p.select_at(&self.page.query, self.painted)
-                .nth(self.page.position)
+            self.stream_id(p, self.page.position)
         } else {
             self.source(p);
             if self.page.focus == Pane::Source && self.document.is_none() {
@@ -348,14 +347,19 @@ struct Status {
 }
 
 impl Status {
-    fn read(feed: &Feed, p: &Pool) -> Self {
-        Self {
-            rows: p.len(),
-            state: feed.status.lock().unwrap().clone(),
+    fn read(feed: &Feed, index: &mut halo_core::Reader) -> (Self, bool) {
+        // The watcher publishes the opening scan *before* changing its status.
+        // Observe that status first so --goto cannot race the last file.
+        let state = feed.status.lock().unwrap().clone();
+        let pending = index.advance(16) == 16;
+        let status = Self {
+            rows: index.pool().len(),
+            state,
             lost: feed.lost.load(Ordering::Relaxed),
             excluded: feed.excluded.load(Ordering::Relaxed),
             retries: feed.retries.load(Ordering::Relaxed),
-        }
+        };
+        (status, pending)
     }
 }
 

@@ -61,9 +61,8 @@ pub(super) fn run(
         while !feed.done.load(Ordering::Acquire) && !feed.stopping() {
             // Bound each turn under a burst. Drain more publications between
             // paints, yielding to the keyboard after every batch.
-            let pending = index.advance(16) == 16;
+            let (state, pending) = Status::read(feed, index);
             let p = index.pool();
-            let state = Status::read(feed, p);
             if dirty
                 || (refresh
                     && (previous.as_ref() != Some(&state)

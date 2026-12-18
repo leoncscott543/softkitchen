@@ -1,0 +1,19 @@
+# What can I try?
+
+Choose a small project you trust. Use a throwaway copy for edits and recovery. The [open issues](https://github.com/leoncscott543/softkitchen/issues?q=is%3Aissue%20state%3Aopen) show current work. An **in progress** label and a feature branch mean someone has picked it up.
+
+| Try this | What you should see | Where to check |
+| --- | --- | --- |
+| Run `cargo run --locked -- --once hello-world` | `Hello World ! 1+ 1 = 2` with no project capture | [Hello World](hello-world/main.c) and [terminal checks](halo/test_cli.py) |
+| Save an invalid edit while a program is running | The previous process survives. A valid save starts its replacement. | [Kernel recovery](halo/test_kernel.py) and [watch tests](halo/test_cli.py) |
+| [Carry a project to another folder](halo/RELEASE.md#one-project-one-file) | A revision opens in an empty destination. A corrupt document cannot launch the adjacent project. | [History and restore](halo/test_cli.py) · [#1](https://github.com/leoncscott543/softkitchen/issues/1) |
+| Open [the same download](https://github.com/leoncscott543/softkitchen/releases) on another host | The launcher selects the native executable. Each supported build has a separate [kind of evidence](README.md#portability-and-releases). | [Package tests](scripts/test_package.py) · [Android device check](https://github.com/leoncscott543/softkitchen/issues/7) |
+| [Ship one change](CONTRIBUTING.md) | A feature branch and PR lead to a checked merge. A versioned build also gets a verified download. | [Branch tests](scripts/test_kitchen.py) · [Release tests](scripts/test_release.py) · [#2](https://github.com/leoncscott543/softkitchen/issues/2) |
+
+## Questions to try next
+
+* [Can an agent show how it checked a change?](https://github.com/leoncscott543/softkitchen/issues/3)
+* [Which records connect an edit with a compiler's output?](https://github.com/leoncscott543/softkitchen/issues/4)
+* [What can we still explain when a restored project lacks a generated header?](https://github.com/leoncscott543/softkitchen/issues/6)
+
+When a feature ships, replace its question with a short way to try it and the check that protects it. Keep ownership and progress on the issue.

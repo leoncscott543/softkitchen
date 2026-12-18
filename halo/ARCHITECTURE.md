@@ -26,6 +26,12 @@ Halo exists before the product can run. It can index an incomplete draft, compil
 
 From then on, the product has a continuing identity. Each binary has its own digest. Each execution has its own run ID. The process can stop, the machine can restart, and the implementation can change without the product starting its history over.
 
+### Replacing Halo itself
+
+A person can try a new Halo and keep the version that worked for them. [Delivery](../CONTRIBUTING.md#what-reaches-a-release) gives each release a new version, a source commit and a digest. The platform tests exercise the assembled file before it leaves the draft. A second download checks the published bytes against the same build. Keep the earlier version available and fix regressions in a new release.
+
+The checks exercise the examples and recovery paths in this repository. They cannot promise an older binary will understand a newer document. Keep a copy of the document before changing versions. Continuing a running process across a Halo upgrade remains an open problem.
+
 ## Five layers
 
 | Layer | Responsibility |

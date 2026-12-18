@@ -1,0 +1,21 @@
+name: Feature
+description: Describe the moment someone reaches for a better way to do something.
+labels: [feature]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Give one example. Say where you get stuck and what you want to happen next.
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: How could we tell it works?
+      description: Suggest a small public example and one case that should keep working after a failure.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: Keep private projects, local paths, credentials and captures out of public issues.

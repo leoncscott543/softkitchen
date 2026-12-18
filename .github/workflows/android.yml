@@ -1,0 +1,49 @@
+name: Android release check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Halo tag (blank uses latest)
+        required: false
+        type: string
+  push:
+    branches: ['feature/**']
+    paths:
+      - .github/workflows/android.yml
+      - .github/scripts/android.sh
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  emulator:
+    name: Run a verified download on Android x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Match the release, its tag and its build attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          repo=leoncscott543/softkitchen
+          tag=${TAG:-$(gh api "repos/$repo/releases/latest" --jq .tag_name)}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)
+          dir="$RUNNER_TEMP/release"
+          gh release download "$tag" -R "$repo" --dir "$dir" --pattern Halo.exe --pattern SHA256SUMS
+          cd "$dir"
+          sha256sum Halo.exe | cmp - SHA256SUMS
+          gh attestation verify Halo.exe -R "$repo" --source-digest "$commit" \
+            --source-ref refs/heads/main --deny-self-hosted-runners \
+            --signer-workflow "$repo/.github/workflows/halo.yml"
+          echo "Verified $tag from $commit"
+          sha256sum Halo.exe
+          echo "HALO_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Boot a disposable Android image and exercise Halo
+        run: bash .github/scripts/android.sh

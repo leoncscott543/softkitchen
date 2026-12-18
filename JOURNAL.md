@@ -99,3 +99,9 @@ Once we opened the kitchen's own build directory, yesterday's work took every la
 I gave an agent a note. Would I expect that note to travel with the project? In a disposable example the note turned up both in Core and in a folder restored from one document. Git would have taken it too.
 
 Keep [agent attachments out of new captures](halo/ARCHITECTURE.md#the-project-document). Leave the old revisions readable. A new rule about what to save today can't take a file out of a copy I handed someone yesterday.
+
+## 2026-12-18 · What can you still tell me?
+
+The note said “I still expect 2.” The program printed `10`. The copy wouldn't build. Take the compiler log away and I can still point to the missing header on the second line of `main.c`. I can't quote the compiler anymore. I never knew the contents of the header from those records.
+
+We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved revision. Give each reader [only what it can use now](hotskillet/RUNTIME.md#give-another-agent-the-same-context). What happens when we have to take that same evidence away in the middle of a conversation?

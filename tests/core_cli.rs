@@ -23,6 +23,13 @@ impl Project {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
+    // In tests that count saves, publish one complete file per edit. A direct
+    // write can expose a real empty revision between truncation and the write.
+    fn save(&self, name: &str, bytes: impl AsRef<[u8]>) {
+        let stage = Self::new();
+        stage.put("ready", bytes);
+        fs::rename(stage.0.join("ready"), self.0.join(name)).unwrap();
+    }
     fn once(&self, args: &[&str]) -> String {
         let out = Command::new(BIN)
             .args(["--core", "--once"])
@@ -86,10 +93,12 @@ impl Live {
     }
     fn ask(&mut self, cmd: &str, needle: &str) -> String {
         writeln!(self.child.stdin.as_mut().unwrap(), "{cmd}").unwrap();
-        let line = self.until(needle);
         if cmd.starts_with("count ") && needle.starts_with(|c: char| c.is_ascii_digit()) {
+            let line = self.until("matches through");
             assert!(line.starts_with(needle), "{cmd}: {line}");
+            return line;
         }
+        let line = self.until(needle);
         // A find response ends with its own count. Consume it before the
         // next question so it cannot be mistaken for that question's answer.
         if cmd.starts_with("find ") && !line.contains("matches through") {
@@ -152,11 +161,11 @@ fn live_from_empty_hold_edit_query_resume_and_remove() {
     let p = Project::new();
     let mut session = Live::new(&p.0, &[]);
     session.until("directory    directory");
-    p.put("note.txt", b"one\x1b[2J");
+    p.save("note.txt", b"one\x1b[2J");
     let first = session.until("note.txt");
     let number = first.split_whitespace().next().unwrap();
     session.ask("pause", "held at #");
-    p.put("note.txt", "two versions");
+    p.save("note.txt", "two versions");
     session.ask(&format!("show {number}"), "one\\u{1b}[2J");
     session.ask("count kind=file", "1 matches through");
     session.ask("live", "live");
@@ -240,11 +249,11 @@ int main(void) {{
     );
     session.ask("find rel=input name=dependency", "dependency");
     session.ask("pause", "held at #");
-    p.put(header, "#error missing_answer\n");
+    p.save(header, "#error missing_answer\n");
     session.ask("live", "live");
     session.until("compiler failed");
     session.ask("count kind=image", "1 matches through");
-    p.put(header, "static int answer(void){return 10;}");
+    p.save(header, "static int answer(void){return 10;}");
     session.until("build complete");
     session.ask("count kind=image", "2 matches through");
     session.ask("count kind=diagnostic type=failure", "1 matches through");

@@ -1,0 +1,3 @@
+# Linux x86-64 wheels used by the standalone ABI check.
+cargo-zigbuild==0.25.0 --hash=sha256:5237d7b8fe9c378762ad2d5bbcbaae02d51208f83fdd97f6373a32d0b69d22c6
+ziglang==0.15.2 --hash=sha256:806316453d1ede7174ed3fefb8e5348154629089c3bb5fe812dfd0e172fac130

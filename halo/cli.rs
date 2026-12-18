@@ -20,6 +20,9 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
        [--query FILTER] [--plain]       Select records or stream plain text
        [--events FILE]                  Follow a private CPython opcode log
        [--goto PATH[:LINE]]             Open a relative path in the explorer
+       [--save FILE.core.halo]          Keep one --once session outside the project
+  halo --core --open FILE [--query FILTER]
+                                        Inspect a frozen Core image without a build
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -82,6 +85,15 @@ impl Options {
                         .ok_or("--events needs a trace file")?
                         .into(),
                 );
+            } else if arg == "--open" {
+                opts.inspect.open = true;
+            } else if arg == "--save" {
+                opts.inspect.save = Some(
+                    raw.next()
+                        .filter(|v| !v.is_empty())
+                        .ok_or("--save needs a new .core.halo path")?
+                        .into(),
+                );
             } else if arg == "--query" {
                 opts.inspect.filter = raw
                     .next()
@@ -111,7 +123,24 @@ impl Options {
             return Err("--core inspects data and does not run commands.".into());
         }
         if !opts.core && opts.inspect != inspect::Options::default() {
-            return Err("Use --core with --query, --goto, --build, --events or --plain.".into());
+            return Err(
+                "Use --core with --query, --build, --events, --goto, --save, --open or --plain."
+                    .into(),
+            );
+        }
+        if opts.inspect.open
+            && (opts.root.is_none()
+                || opts.inspect.build
+                || opts.inspect.events.is_some()
+                || opts.inspect.goto.is_some()
+                || opts.inspect.save.is_some())
+        {
+            return Err("Use --core --open FILE with an optional --query filter.".into());
+        }
+        if opts.inspect.save.is_some() && !opts.once {
+            return Err(
+                "Use --once with --save or type save PATH.core.halo in a plain session.".into(),
+            );
         }
         Ok(Some(opts))
     }

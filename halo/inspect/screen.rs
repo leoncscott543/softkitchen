@@ -289,14 +289,14 @@ impl Screen {
         self.mapped = Some(key);
     }
 
-    /// Snapshot model changes before drawing. No terminal I/O is performed
-    /// under the pool read guard.
+    /// The UI sees only its local index and the immutable published bytes.
     fn sync(&mut self, p: &Pool) {
         self.painted = self.cut(p);
         self.tree.sync(p, self.painted);
         self.select_initial(p);
         let id = if self.page.stream {
-            p.select(&self.query()).nth(self.page.position)
+            p.select_at(&self.page.query, self.painted)
+                .nth(self.page.position)
         } else {
             self.source(p);
             if self.page.focus == Pane::Source && self.document.is_none() {
@@ -359,8 +359,14 @@ impl Status {
     }
 }
 
-pub(super) fn run(feed: &Feed, filter: &str, query: Query, goto: Option<String>) -> io::Result<()> {
+pub(super) fn run(
+    feed: &Feed,
+    index: &mut halo_core::Reader,
+    filter: &str,
+    query: Query,
+    goto: Option<String>,
+) -> io::Result<()> {
     let mut screen = Screen::new(filter, query);
     screen.goto = goto;
-    terminal::run(feed, screen)
+    terminal::run(feed, index, screen)
 }

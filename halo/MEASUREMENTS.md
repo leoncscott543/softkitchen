@@ -123,6 +123,43 @@ The [optional lab](lab/README.md) used generated values on Linux. It dropped the
 
 The Arrow and Vortex inputs borrowed the original column storage. SQL can allocate. Compression creates new buffers and the counts above exclude metadata. The mixed first page was skipped for compression. Zenoh reused the copied buffer, and the receiver checked for shared memory on every delivery. Connection setup is outside the timer. These results favor direct indexing for live inspection and testing a representation against its actual data before paying to encode or send it.
 
+## Live and frozen queries
+
+In a second pass on Windows x86-64, we rotated the starting executable (`a97b8e2`), this branch's portable build and a local CPU build through nine rounds. The feature binaries used the same Rust code and inputs. The table shows the median of each run's p50. The [benchmark](core/bench.rs) averages a window of operations before computing percentiles. At this scale, clocks, generated code, CPU frequency and competition for the cache can change the result. These figures describe throughput in a loop. They do not bound a single request.
+
+| Work | Starting build | Portable | Local CPU |
+| --- | ---: | ---: | ---: |
+| Read one of 256 hot sample values | 7.81 ns | 1.95 ns | 2.34 ns |
+| Read a sample scattered over 1,048,576 values | 108.59 ns | 38.67 ns | 33.20 ns |
+| Count a pre-parsed `kind=sample` | 12.50 ns | 3.12 ns | 4.69 ns |
+| First 32 matching sample IDs | 35.94 ns | 31.25 ns | 20.31 ns |
+| First 32 IDs for `op=mov type=x86_64` | 515.62 ns | 346.88 ns | 231.25 ns |
+| Publish one value within a 1,024-value batch | 10.64 ns | 9.67 ns | 10.25 ns |
+| Resolve a program counter to an instruction | 64.06 ns | 56.25 ns | 53.12 ns |
+| Sum one column across 1,048,577 rows | 157.9 µs | 122.6 µs | 47.2 µs |
+| Add an instruction with its range link | 357.81 ns | 310.16 ns | 339.06 ns |
+
+The first three rows use 256-operation windows. Sample ID windows contain 64 selections, filtered instruction windows 32 selections and instruction publication windows 128 operations. The portable build's median window p99 for the simple count was 5.47 ns per count. The full column sum times a complete pass. A separate held-reader run published 1,048,576 values in 1,024 commits while the reader did no work. The median wall times were 10.60 ns per value for capture and transfer, then 0.89 ns per value to index those long runs. Neither phase formats a terminal row.
+
+Eight earlier interleaved rounds compared portable full and thin LTO. Full LTO trimmed the CLI from 2,960,896 to 2,889,728 bytes and reduced the measured PC lookup from 45.70 to 40.24 ns. Thin LTO returned the first 32 matching instructions in 218.75 ns against 346.88 ns with full LTO. We kept thin LTO, one codegen unit and optimization level 3. Keep unwinding available for cleanup. Use `cargo halo-native` for a local CLI. The native setting can help long scans and can cost time on other operations. Keep these artifacts out of a portable distribution.
+
+### What does the frozen representation buy?
+
+The first workload has one series and 1,048,576 unsigned 64-bit samples whose values fit in eight bits. The second is an image, 100,000 two-byte moves and their range links. Both count queries run on the encoded columns after verification. The sizes compare the 31 active bytes per live row with all ten encoded fields including the next-version marker. The total image also includes referenced payload blocks, strings, directories, address translations and checksum. This is a synthetic data comparison. Real source and binary payloads can dominate the total.
+
+| Workload | Active columns | Encoded columns | Whole image | Encode | Verify and open | Count | First 32 IDs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Samples | 32,505,887 B | 1,151,096 B | 1,159,460 B | 33.69 ms | 0.52 ms | 38.50 µs | 109.38 ns |
+| Instructions | 6,200,031 B | 2,170,516 B | 2,241,291 B | 10.39 ms | 0.93 ms | 22.60 µs | 193.75 ns |
+
+Encoding and opening use an in-memory byte vector. Sizes shown are from a representative run. Timestamp ranges can affect them. For the sample workload, recognizing two timestamps on a page cut the packed columns from 3,237,338 to 1,151,096 bytes. Recognizing alternating instruction and link rows lets a filtered count use a two-bit mask. Mixed pages fall back to scalar predicates. A duplicate in the other representation can still be worth retaining for a fast live query. Freezing a reader does not evict the live data.
+
+### Measure the whole path
+
+The 4,096-function build took 3.08 s to deliver completion on Windows and 1.46 s on Linux under WSL in one release run each. The 10,000-file burst finished with no lost hints or unresolved paths on either machine. Linux retried 28 reads. Total time including generating the files was 4.16 s on Windows and 0.59 s on Linux. Both systems used their own temporary filesystems. The [113 × 26 frame check](inspect/screen/tests.rs) rendered 2,000 frames to memory. Windows measured 17.60 µs p50 and 59.30 µs p99. Linux measured 18.24 µs p50 and 53.26 µs p99. Terminal I/O and refresh are separate.
+
+The [C reader](abi/README.md) found the same address for four equal blocks in a single mapping on native Windows x64, Linux x86-64 under WSL and Linux ARM64 under QEMU user emulation. Each process owns its own virtual addresses. A Windows capture reopened under Linux, and a Linux capture reopened under Windows with the recorded addresses and bits. The two processes in the peer test use a separate image from the mutable session. The test holds one cursor while three file versions arrive and verifies that another process cannot write the published image.
+
 ## Repeat the checks
 
 From the repository root, with a Rust toolchain, Python, Clang and a linker available, run these separately. The ignored integration checks compile disposable C and Rust inputs and create 10,000 small temporary files. Use a local filesystem with enough free space. See the [lab prerequisites](lab/README.md) for the last command.
@@ -135,6 +172,7 @@ python halo/test_kernel.py
 cargo build --release --locked
 python -B halo/test_cli.py
 cargo bench --locked --bench pool
+cargo --config .cargo/native.toml bench --locked --bench pool --target-dir target/native
 cargo test --release --locked --bin halo frame_budget -- --ignored --nocapture
 cargo test --release --locked --test core_cli -- --include-ignored --nocapture --test-threads=1
 cargo run --release --locked --manifest-path halo/lab/Cargo.toml -- --loopback

@@ -1,6 +1,6 @@
 [package]
 name = "softkitchen-halo"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0 OR MIT"
@@ -14,6 +14,15 @@ path = "halo/cli.rs"
 [lib]
 name = "halo_core"
 path = "halo/core/lib.rs"
+
+[features]
+c-abi = []
+
+[[example]]
+name = "halo_abi"
+path = "halo/abi/lib.rs"
+crate-type = ["cdylib"]
+required-features = ["c-abi"]
 
 [[bench]]
 name = "pool"
@@ -41,6 +50,9 @@ throbber-widgets-tui = { version = "0.9", default-features = false }
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 unicode-width = { version = "0.2", default-features = false }
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+memmap2 = "0.9"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -50,7 +62,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+# Keep the distributed build portable. Release checks rely on unwinding
+# through cleanup guards. The local CPU override is opt-in.
 [profile.release]
+opt-level = 3
+incremental = false
+panic = "unwind"
 lto = "thin"
 codegen-units = 1
 strip = true

@@ -94,15 +94,15 @@ impl Live {
     fn ask(&mut self, cmd: &str, needle: &str) -> String {
         writeln!(self.child.stdin.as_mut().unwrap(), "{cmd}").unwrap();
         if cmd.starts_with("count ") && needle.starts_with(|c: char| c.is_ascii_digit()) {
-            let line = self.until("matches through");
+            let line = self.until(" through #");
             assert!(line.starts_with(needle), "{cmd}: {line}");
             return line;
         }
         let line = self.until(needle);
         // A find response ends with its own count. Consume it before the
         // next question so it cannot be mistaken for that question's answer.
-        if cmd.starts_with("find ") && !line.contains("matches through") {
-            self.until("matches through");
+        if cmd.starts_with("find ") && !line.contains(" through #") {
+            self.until(" through #");
         }
         line
     }
@@ -167,14 +167,14 @@ fn live_from_empty_hold_edit_query_resume_and_remove() {
     session.ask("pause", "held at #");
     p.save("note.txt", "two versions");
     session.ask(&format!("show {number}"), "one\\u{1b}[2J");
-    session.ask("count kind=file", "1 matches through");
+    session.ask("count kind=file", "1 match through");
     session.ask("live", "live");
     session.until("12 B  body=");
     session.ask("count kind=file", "2 matches through");
-    session.ask("count kind=file head", "1 matches through");
+    session.ask("count kind=file head", "1 match through");
     session.ask(
         &format!("count kind=file head at={number}"),
-        "1 matches through",
+        "1 match through",
     );
     fs::remove_file(p.0.join("note.txt")).unwrap();
     session.until("removed");
@@ -234,10 +234,22 @@ int main(void) {{
     p.put(header, "typedef struct { int value; } Count;\nstatic int answer(void){Count a={17}; return a.value;}");
     let mut session = Live::new(&p.0, &["--build", "--query", "kind=diagnostic"]);
     session.until("build complete");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     session.ask("count kind=object", "2 matches through");
     session.ask("count kind=operation name=fiction", "0 matches through");
-    session.ask("count kind=operation name=answer", "1 matches through");
+    session.ask("count kind=operation name=answer", "1 match through");
+    session.ask(
+        r#"count kind=field name=value source="build/answer file.h:1""#,
+        "1 match through",
+    );
+    session.ask(
+        "count kind=operation source=main.c:7 name=answer",
+        "1 match through",
+    );
+    session.ask(
+        "measure kind=operation source=main.c:7 name=answer",
+        "1 row   ",
+    );
     let member = session.ask("find kind=field name=value", "member");
     let field = member.split_whitespace().next().unwrap();
     let link = session.ask(&format!("show {field}"), "llvm-debug");
@@ -245,18 +257,18 @@ int main(void) {{
     let source = link.split_whitespace().next().unwrap();
     session.ask(
         &format!("count from={field} to={source} rel=corresponds"),
-        "1 matches through",
+        "1 match through",
     );
     session.ask("find rel=input name=dependency", "dependency");
     session.ask("pause", "held at #");
     p.save(header, "#error missing_answer\n");
     session.ask("live", "live");
     session.until("compiler failed");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     p.save(header, "static int answer(void){return 10;}");
     session.until("build complete");
     session.ask("count kind=image", "2 matches through");
-    session.ask("count kind=diagnostic type=failure", "1 matches through");
+    session.ask("count kind=diagnostic type=failure", "1 match through");
     session.ask("count kind=build", "3 matches through");
     session.ask(
         &format!("show {source}"),
@@ -327,8 +339,8 @@ fn passive_watch_recognizes_another_builders_object_once() {
     session.ask("count kind=line", "0 matches through");
     p.put("second.bin", bytes);
     session.until("same-bytes");
-    session.ask("count kind=object", "1 matches through");
-    session.ask("count op=mov type=x86_64", "matches through");
+    session.ask("count kind=object", "1 match through");
+    session.ask("count op=mov type=x86_64", " through #");
     session.quit();
     assert!(session.child.wait().unwrap().success());
 }
@@ -388,8 +400,8 @@ fn oversized_file_is_visible_as_a_gap() {
     drop(file);
     let out = p.once(&[]);
     assert!(out.contains("file-limit") && out.contains("large.bin"));
-    assert!(out.contains("0 B shared") && out.contains("1 gaps"));
-    assert!(out.contains("1 unresolved paths"));
+    assert!(out.contains("0 B shared") && out.contains("1 gap"));
+    assert!(out.contains("1 unresolved path"));
 }
 
 #[test]
@@ -402,11 +414,11 @@ fn recovering_a_path_keeps_the_gap_in_history() {
     let mut live = Live::new(&p.0, &[]);
     let row = live.until("file-limit");
     let gap = row.split_whitespace().next().unwrap();
-    live.ask("stats", "1 gaps   1 unresolved paths");
+    live.ask("stats", "1 gap   1 unresolved path");
     p.put("draft.bin", "readable");
     live.until("draft.bin  8 B");
     live.ask("count kind=gap head", "0 matches through");
-    live.ask("stats", "1 gaps   0 unresolved paths");
+    live.ask("stats", "1 gap   0 unresolved paths");
     live.ask(&format!("show {gap}"), "file-limit");
     live.quit();
     assert!(live.child.wait().unwrap().success());
@@ -458,10 +470,10 @@ fn voices_build() {
     println!("4,096 C functions. Start through build complete {elapsed:?}. {stats}. {memory}");
     session.ask("count kind=ir", "17 matches through");
     session.ask("count kind=object", "17 matches through");
-    session.ask("count kind=image", "1 matches through");
+    session.ask("count kind=image", "1 match through");
     session.ask("find kind=field name=level", "member");
     if cfg!(target_arch = "x86_64") {
-        let line = session.ask("count kind=instruction", "matches through");
+        let line = session.ask("count kind=instruction", " through #");
         let n: usize = line.split_whitespace().next().unwrap().parse().unwrap();
         assert!(n >= 4096, "{line}");
         println!("{n} decoded instructions");
@@ -499,11 +511,11 @@ fn navigate_an_appending_trace_from_a_line_to_a_bit_and_back() {
     session.ask(&format!("show {id}@2.0"), "no such record");
     session.ask(&format!("fields {id} 0 0"), "0x");
     session.ask(&format!("links {id}"), "input x [#");
-    session.ask("count type=execution", "1 matches through");
+    session.ask("count type=execution", "1 match through");
     session.ask("live", "live");
     session.until("trace complete");
     session.ask("count type=execution", "2 matches through");
-    session.ask("count rel=precedes", "1 matches through");
+    session.ask("count rel=precedes", "1 match through");
     p.save("main.py", "pass\npass");
     session.until("9 B  body=");
     session.ask("line main.py:2", "No recorded mapping");
@@ -537,4 +549,148 @@ fn reject_private_logs_inside_the_project_without_running_it() {
     ]);
     assert!(gaps.contains("truncated CPython trace"), "{gaps}");
     assert!(!p.0.join("ran").exists());
+}
+
+fn replay(path: &Path, filter: &str) -> String {
+    let out = Command::new(BIN)
+        .args(["--core", "--open"])
+        .arg(path)
+        .args(["--query", filter])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn frozen_history_is_private_queryable_and_never_clobbers() {
+    let p = Project::new();
+    let exports = Project::new();
+    let image = exports.0.join("dinner today.core.halo");
+    p.put("main.c", b"2+2");
+    p.put("another.c", b"2+2");
+    p.put(".env.local", b"ignored-key-for-proof");
+    let capture = |out: &Path| {
+        Command::new(BIN)
+            .args(["--core", "--once", "--save"])
+            .arg(out)
+            .args(["--query", "kind=gap"])
+            .arg(&p.0)
+            .output()
+            .unwrap()
+    };
+    let output = capture(&image);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let live = String::from_utf8(output.stdout).unwrap();
+    let frozen = replay(&image, "kind=file head");
+    assert!(frozen.starts_with(live.lines().next().unwrap()));
+    assert!(frozen.contains("main.c") && frozen.contains("another.c"));
+    assert!(frozen.contains("2 matches") && frozen.contains("3 B shared payload"));
+    let bytes = fs::read(&image).unwrap();
+    assert!(!bytes.windows(21).any(|s| s == b"ignored-key-for-proof"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(image.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    assert!(!capture(&image).status.success());
+    assert_eq!(fs::read(&image).unwrap(), bytes);
+    for bad in [exports.0.join("bad.halo"), p.0.join("recursive.core.halo")] {
+        assert!(!capture(&bad).status.success());
+        assert!(!bad.exists());
+    }
+    let bad = exports.0.join("broken.core.halo");
+    fs::write(&bad, &bytes[..bytes.len() - 1]).unwrap();
+    for extra in ["--build", "--plain"] {
+        let result = Command::new(BIN)
+            .args(["--core", "--open", extra])
+            .arg(&bad)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn peer_sees_an_immutable_prefix_while_capture_moves_on() {
+    let p = Project::new();
+    let exports = Project::new();
+    let stored = exports.0.join("earlier.core.halo");
+    p.put("first.txt", "earlier");
+    let mut live = Live::new(&p.0, &["--query", "kind=file"]);
+    let row = live.until("first.txt");
+    live.ask("pause", "held at");
+    p.save("second.txt", "later payload");
+    let limit = Instant::now() + Duration::from_secs(10);
+    while !live.ask("stats", " records ").contains("2 files") {
+        assert!(Instant::now() < limit, "writer did not advance while held");
+        thread::sleep(Duration::from_millis(20));
+    }
+    live.ask(&format!("save {}", stored.display()), "saved #");
+    let shared = live.ask("share", "shared through");
+    let path = PathBuf::from(
+        shared
+            .split_once("--open \"")
+            .unwrap()
+            .1
+            .trim_end_matches('"'),
+    );
+    let old = replay(&path, "kind=file");
+    assert!(
+        old.contains("mapped") && old.contains("first.txt") && !old.contains("second.txt"),
+        "{old}"
+    );
+    assert!(old.contains(row.split_whitespace().next().unwrap()));
+    assert!(!replay(&stored, "").contains("second.txt"));
+    #[cfg(target_os = "linux")]
+    {
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        assert!(file.set_len(0).is_err());
+        assert!((&file).write_all(b"overwrite").is_err());
+    }
+    #[cfg(windows)]
+    assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+    live.ask("live", "live");
+    live.until("second.txt");
+    p.save("third.txt", "more");
+    live.until("third.txt");
+    assert_eq!(replay(&path, "kind=file"), old);
+    live.quit();
+    assert!(!path.exists(), "peer rendezvous still exists");
+    assert!(stored.exists());
+}
+
+#[test]
+#[ignore = "requires clang and a native linker"]
+fn sealed_compiler_inspection_survives_reopen() {
+    let p = Project::new();
+    let exports = Project::new();
+    let image = exports.0.join("dinner.core.halo");
+    p.put("main.c", include_bytes!("../halo/fixtures/dinner/main.c"));
+    let out = p.once(&[
+        "--build",
+        "--query",
+        "source=main.c:4",
+        "--save",
+        image.to_str().unwrap(),
+    ]);
+    let opened = replay(&image, "source=main.c:4");
+    assert!(opened.contains("printf"), "{opened}");
+    let entries = |s: &str| {
+        s.lines()
+            .filter(|s| s.starts_with('#'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(entries(&out), entries(&opened));
 }

@@ -43,7 +43,7 @@ impl Events {
             self.trace
                 .ingest(&mut feed.pool.write().unwrap(), &buf[..n])
                 .map_err(|e| e.to_string())?;
-            feed.reader.unpark();
+            feed.flush();
             if self.trace.stopped {
                 self.file = None;
                 self.trace.source = None;
@@ -64,7 +64,12 @@ struct Source {
 }
 
 impl Source {
-    fn bind(p: &Pool, path: &str, digest: &str, cut: u32) -> Option<Self> {
+    fn bind<const INDEXED: bool>(
+        p: &Pool<INDEXED>,
+        path: &str,
+        digest: &str,
+        cut: u32,
+    ) -> Option<Self> {
         let file = p.head_at(path, cut)?;
         let b = p.bytes(file)?;
         let mut hash = String::with_capacity(64);
@@ -88,7 +93,11 @@ impl Source {
         })
     }
 
-    fn line(&mut self, p: &mut Pool, n: usize) -> halo_core::Result<Option<Id>> {
+    fn line<const INDEXED: bool>(
+        &mut self,
+        p: &mut Pool<INDEXED>,
+        n: usize,
+    ) -> halo_core::Result<Option<Id>> {
         if let Some(&id) = self.spans.get(&n) {
             return Ok(Some(id));
         }
@@ -164,7 +173,11 @@ struct Trace {
 }
 
 impl Trace {
-    fn gap(&self, p: &mut Pool, reason: &str) -> halo_core::Result<()> {
+    fn gap<const INDEXED: bool>(
+        &self,
+        p: &mut Pool<INDEXED>,
+        reason: &str,
+    ) -> halo_core::Result<()> {
         let id = p.add(Kind::Gap, reason, "events", None, Unknown)?;
         if let Some(run) = self.run {
             p.connect(id, Part, run, "coverage", Some(run), Unknown)?;
@@ -172,14 +185,22 @@ impl Trace {
         Ok(())
     }
 
-    fn stop(&mut self, p: &mut Pool, reason: &str) -> halo_core::Result<()> {
+    fn stop<const INDEXED: bool>(
+        &mut self,
+        p: &mut Pool<INDEXED>,
+        reason: &str,
+    ) -> halo_core::Result<()> {
         self.stopped = true;
         self.gap(p, reason)
     }
 
     // The first byte fixes the lookup boundary, even across a split header.
     // An empty batch means the caller has confirmed a final or truncated EOF.
-    fn ingest(&mut self, p: &mut Pool, input: &[u8]) -> halo_core::Result<()> {
+    fn ingest<const INDEXED: bool>(
+        &mut self,
+        p: &mut Pool<INDEXED>,
+        input: &[u8],
+    ) -> halo_core::Result<()> {
         if self.read == 0 {
             self.cut = p.len();
         }
@@ -211,7 +232,11 @@ impl Trace {
         Ok(())
     }
 
-    fn row(&mut self, p: &mut Pool, raw: &[u8]) -> halo_core::Result<()> {
+    fn row<const INDEXED: bool>(
+        &mut self,
+        p: &mut Pool<INDEXED>,
+        raw: &[u8],
+    ) -> halo_core::Result<()> {
         const BAD: &str = "malformed CPython trace";
         let Ok(text) = std::str::from_utf8(raw) else {
             return self.stop(p, BAD);

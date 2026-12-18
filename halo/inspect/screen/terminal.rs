@@ -31,7 +31,11 @@ impl Drop for Restore {
     }
 }
 
-pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
+pub(super) fn run(
+    feed: &Feed,
+    index: &mut halo_core::Reader,
+    mut screen: Screen,
+) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?;
@@ -50,39 +54,49 @@ pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
     let mut events = EventStream::new();
     let mut previous = None;
     let mut dirty = true;
+    let mut refresh = true;
     runtime.block_on(async {
         let mut clock = time::interval(Duration::from_millis(33));
         clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
         while !feed.done.load(Ordering::Acquire) && !feed.stopping() {
-            let state = Status::read(feed, &feed.pool.read().unwrap());
-            if dirty || previous.as_ref() != Some(&state) || screen.motion.active() {
+            // Bound each turn under a burst. Drain more publications between
+            // paints, yielding to the keyboard after every batch.
+            let pending = index.advance(16) == 16;
+            let p = index.pool();
+            let state = Status::read(feed, p);
+            if dirty
+                || (refresh
+                    && (previous.as_ref() != Some(&state)
+                        || screen.motion.active()
+                        || (screen.goto.is_some() && !pending && state.state != "scanning")))
+            {
                 screen.motion.tick(
                     &state,
                     screen.held.is_none() && screen.page.query.at.is_none(),
                 );
                 term.draw(|frame| {
-                    let p = feed.pool.read().unwrap();
-                    screen.sync(&p);
-                    if state.state != "scanning" {
-                        screen.land(&p);
+                    screen.sync(p);
+                    if !pending && state.state != "scanning" {
+                        screen.land(p);
                     }
-                    screen.paint(frame.buffer_mut(), &p, &state);
+                    screen.paint(frame.buffer_mut(), p, &state);
                 })?;
                 previous = Some(state);
                 dirty = false;
             }
+            refresh = false;
             tokio::select! {
                 next=events.next()=>{
                     let Some(event)=next.transpose()? else{break};
                     dirty=true;
                     match event {
-                        Event::Paste(text)=>screen.paste(&feed.pool.read().unwrap(),&text),
+                        Event::Paste(text)=>screen.paste(p,&text),
                         Event::Key(key)=>{
-                            if !screen.input(&feed.pool.read().unwrap(),key) {break}
+                            if !screen.input(p,key) {break}
                         }
                         Event::Mouse(mouse)=>{
                             let old=screen.hover;
-                            if !screen.mouse(&feed.pool.read().unwrap(),mouse) {break}
+                            if !screen.mouse(p,mouse) {break}
                             if matches!(mouse.kind,crossterm::event::MouseEventKind::Moved) {
                                 dirty=old!=screen.hover;
                             }
@@ -91,7 +105,8 @@ pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
                         _=>dirty=false,
                     }
                 }
-                _=clock.tick()=>{}
+                _=clock.tick()=>refresh=true,
+                _=tokio::task::yield_now(),if pending=>{}
             }
         }
         Ok(())

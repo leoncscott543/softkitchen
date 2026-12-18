@@ -1,3 +1,7 @@
 # Keep the Windows distribution usable without a separate VC runtime installer.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Keep CPU-specific artifacts separate from distributable binaries.
+[alias]
+halo-native = "build --locked --release --bin halo --config .cargo/native.toml --target-dir target/native"

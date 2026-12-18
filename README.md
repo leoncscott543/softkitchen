@@ -76,10 +76,13 @@ The [terminal supervisor](halo/cli.rs) can keep a live process through a failed 
 | Builds and runs the terminal integration suite | Windows x86, x64 and Arm64, macOS Intel and Apple silicon, Linux GNU x64 and Arm64 |
 | Checks static linking and runs Halo under QEMU to build and run C on the host | Linux musl x86, x64, Arm hard-float, Armv7 hard-float, Arm64 and RISC-V 64 |
 | Links with the NDK and inspects the ELF header | Android API 24, Armv7, Arm64, x86 and x64 |
+| Runs the extracted Android executable, launches a C program and restores three edits | Android API 34 x86-64 emulator, through `adb shell` |
 | Checks Rust compilation only, without packaging | FreeBSD x86, x64 and Arm64, NetBSD x64, illumos x64, Linux GNU PowerPC64LE, s390x and LoongArch64. Solaris x64 checks just the first C host written in Rust. |
 | Uses Halo on a host to compile bare-metal object files | Thumbv6-M, Thumbv7E-M hard-float and RV32IMAC |
 
 The Linux x64 integration job requires all language tests. The [host checks](halo/test_cli.py) cover project detection, explicit commands, failed builds, recovery and shutdown. The [original Rust host](halo/KERNEL.md), CMake and [bare-metal fixture](halo/fixtures/embedded.rs) have separate checks. Board flashing, physical device tests and package signing are outside this workflow.
+
+The [emulator check](.github/scripts/android.sh) starts with the same package we test on desktop. Linux compiles the C example with the Android NDK and saves a working edit, a broken one and a repair. Inside Android, Halo inspects the C source, launches the compiled example, restores all three revisions and refuses a truncated copy. Running the launcher in a phone terminal and compiling on the device remain [open questions](https://github.com/leoncscott543/softkitchen/issues/7).
 
 The [portable launcher](scripts/portable.c) uses [Cosmopolitan](https://github.com/jart/cosmopolitan) to carry the native builds in one executable. It unpacks the matching program into a private temporary folder, starts it and cleans up on normal exit. The Unix loader can cache a small helper in your home directory. Startup needs a location that allows execution. Windows Arm64 needs x64 compatibility to start the launcher. Apple silicon may need the command line developer tools for its first launch. The [shell fallback](scripts/portable.sh) for 32-bit Linux and RISC-V needs `unzip` or Python 3.
 

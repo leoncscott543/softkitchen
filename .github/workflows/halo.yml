@@ -311,6 +311,13 @@ jobs:
         if: matrix.runner == 'windows-11-arm'
         shell: pwsh
         run: |
+          # A truncated PE directory table only failed on repeated launches.
+          1..5 | ForEach-Object {
+            $version = .\publish\Halo.exe --version
+            if ($LASTEXITCODE -ne 0 -or $version -notmatch '^halo \d+\.\d+\.\d+$') {
+              throw "Launch $_ failed ($LASTEXITCODE)"
+            }
+          }
           .\publish\Halo.exe --once hello-world --exec python -c @'
           import ctypes as c, os
           kernel = c.WinDLL('kernel32', use_last_error=True)

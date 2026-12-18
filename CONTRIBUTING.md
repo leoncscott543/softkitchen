@@ -43,7 +43,8 @@ The PR inherits the open issue's labels and milestone. Labels already on the PR 
 
 * Use `--draft` with `ship` to leave the PR open for a decision. Mark it ready on GitHub before shipping again. Disable auto-merge on the PR to pause an active delivery.
 * Use `--detach` to leave GitHub working. Resume with `python -B scripts/kitchen.py follow 123` using the **PR number**. Check the links it prints. A changed head, a conflict or a failed job needs attention.
-* On failure, read the first failing job and reproduce it. Save a fix on the same feature branch. If main moved, run `ship` again. Resolve conflicts with the other owner. Preserve their commits and avoid force pushes.
+* If another feature lands first, a running `ship` updates its own PR while auto-merge is enabled. It checks for conflicts before merging main, recalculates the release number and tests the combined work before pushing. A changed head, paused merge or conflict stops the update. Detached PRs need another `ship` if they fall behind. `follow` only observes.
+* On failure, read the first failing job and reproduce it. Save a fix on the same feature branch. Resolve conflicts with the other owner. Preserve their commits and avoid force pushes.
 
 `main` is the default branch. For changes that need to be exercised together, open PRs against `develop` and then a PR from `develop` to `main`. Both branches require a current **Kitchen CI** result from GitHub Actions and resolved review conversations. Maintainers can request review. The rules allow one authorized person or agent to ship without a second account. Neither branch accepts direct updates, force pushes or deletion.
 
@@ -51,7 +52,7 @@ The PR inherits the open issue's labels and milestone. Labels already on the PR 
 
 The [workflow](.github/workflows/halo.yml) checks the diff against the base commit. All PRs run source and recovery checks. Product, workflow and integration-test changes run the [platform matrix](README.md#portability-and-releases). A manual run also tests the distribution. Only a protected push to `main` with a new Halo version publishes it. The first delivery of the release workflow uses the existing version.
 
-[Version planning](scripts/version.py) recognizes the app, launcher, packager and files bundled with the app. `ship` advances the patch number in the manifest and lockfile for those changes. Commit a larger version in both files to choose it explicitly. To prepare the same change by hand after committing your work, fetch main and run `python -B scripts/version.py prepare`. Ordinary notes, skills and issue forms leave the version alone.
+[Version planning](scripts/version.py) recognizes the app, launcher, packager and files bundled with the app. `ship` advances the Halo patch in the root manifest and lockfile. When the optional lab's lockfile is tracked, the same commit updates its local Halo dependency. The lab keeps its own version. To choose a larger release, commit the matching Halo version in all of those files. To prepare a patch by hand after committing your work, fetch main and run `python -B scripts/version.py prepare`. Ordinary notes, skills and issue forms leave the version alone.
 
 The checks run with read-only access. Separate jobs attest the tested bytes and upload `Halo.exe` and `SHA256SUMS` to a draft. The [publisher](scripts/release.py) downloads and compares both assets before publishing. The final job checks the public tag, download, provenance, version and Hello World output. A build attestation records where the binary came from. Platform code signing and physical Android testing remain open.
 

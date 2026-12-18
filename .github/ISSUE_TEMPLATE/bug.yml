@@ -1,0 +1,25 @@
+name: Bug
+description: Share a small example that we can reproduce.
+labels: [bug]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Which version, operating system and CPU did you use?
+      placeholder: Halo 0.1.0 on Windows 11 Arm64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone reproduce the problem?
+      description: Use a disposable example. Remove secrets, local paths and personal data. Keep project documents and traces local.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect and what happened instead?
+      description: Include whether the previous version still worked.
+    validations:
+      required: true

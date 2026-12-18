@@ -1,0 +1,10 @@
+changelog:
+  categories:
+    - title: Halo
+      labels: [halo]
+    - title: Working in Kitchen
+      labels: [delivery, skills]
+    - title: Guides and examples
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]

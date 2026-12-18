@@ -19,13 +19,20 @@ sh "$app" --history "$doc" > "$work/expected"
 head -c 12 "$doc" > "$work/broken.halo"
 
 image='system-images;android-34;default;x86_64'
+export ANDROID_USER_HOME="$RUNNER_TEMP/halo-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 sdkmanager --install emulator "$image" </dev/null
 echo no | avdmanager create avd --name halo --package "$image"
+avdmanager list avd
+emulator="$ANDROID_HOME/emulator/emulator"
+"$emulator" -list-avds | grep -Fx halo
 if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd halo -port 5554 -accel on \
+"$emulator" -avd halo -port 5554 -accel on \
   -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect \
   > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!

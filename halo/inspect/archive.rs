@@ -93,7 +93,10 @@ fn write_file(root: &Path, path: &Path, p: &Pool, at: u32) -> io::Result<(PathBu
     }
 }
 
-pub(super) fn open(path: &Path, q: &Query) -> io::Result<()> {
+pub(super) fn open(
+    path: &Path,
+    read: impl FnOnce(Frozen<'_>, &str) -> io::Result<()>,
+) -> io::Result<()> {
     let mut opts = File::options();
     opts.read(true);
     #[cfg(windows)]
@@ -113,7 +116,7 @@ pub(super) fn open(path: &Path, q: &Query) -> io::Result<()> {
     }
     #[cfg(any(windows, target_os = "linux"))]
     if let Some(map) = share::map(&file)? {
-        return stream(Frozen::open(&map)?, q, "mapped");
+        return read(Frozen::open(&map)?, "mapped");
     }
     // Ordinary Unix file descriptors do not prevent another process from
     // truncating a mapping. Read one bounded backing allocation instead.
@@ -124,10 +127,10 @@ pub(super) fn open(path: &Path, q: &Query) -> io::Result<()> {
     data.try_reserve_exact(len).map_err(io::Error::other)?;
     data.resize(len, 0);
     (&file).read_exact(&mut data)?;
-    stream(Frozen::open(&data)?, q, "buffered")
+    read(Frozen::open(&data)?, "buffered")
 }
 
-fn stream(p: Frozen<'_>, q: &Query, mode: &str) -> io::Result<()> {
+pub(super) fn stream(p: Frozen<'_>, q: &Query, mode: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     writeln!(out, "HALO  /  CORE    session {:016x}    {mode}", p.epoch())?;
     let mut n = 0usize;

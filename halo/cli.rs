@@ -21,6 +21,8 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
        [--save FILE.core.halo]          Keep one --once session outside the project
   halo --core --open FILE [--query FILTER]
                                         Inspect a frozen Core image without a build
+  halo --mcp [--build] DIR              Share read-only Core queries over stdio
+  halo --mcp --open FILE.core.halo      Query a saved moment over stdio
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -64,6 +66,9 @@ impl Options {
                 opts.once = true;
             } else if arg == "--core" {
                 opts.core = true;
+            } else if arg == "--mcp" {
+                opts.core = true;
+                opts.inspect.mcp = true;
             } else if arg == "--build" {
                 opts.inspect.build = true;
             } else if arg == "--plain" {
@@ -104,6 +109,17 @@ impl Options {
         }
         if opts.core && (opts.program.is_some() || !opts.args.is_empty()) {
             return Err("--core inspects data and does not run commands.".into());
+        }
+        if opts.inspect.mcp
+            && (opts.root.is_none()
+                || opts.once
+                || opts.inspect.save.is_some()
+                || opts.inspect.plain
+                || !opts.inspect.filter.is_empty())
+        {
+            return Err(
+                "Use --mcp DIR, --mcp --build TRUSTED_DIR or --mcp --open FILE.core.halo.".into(),
+            );
         }
         if !opts.core && opts.inspect != inspect::Options::default() {
             return Err("Use --core with --query, --build, --save, --open or --plain.".into());

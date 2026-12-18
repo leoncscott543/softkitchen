@@ -570,6 +570,7 @@ fn observe(
         .map_err(|e| e.to_string())?;
     tree.scan(false)?;
     feed.flush();
+    feed.indexed.store(true, Ordering::Release);
     feed.status(if once {
         "indexed"
     } else if watcher.is_some() {

@@ -109,3 +109,17 @@ We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved
 ## 2026-12-18 · What if the person reading stops?
 
 An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.
+
+## 2026-12-18 · What could we see then?
+
+I can hand you the exact file I was looking at. Can I also hand you the moment? We tried asking about a file and a compiler action just before we recorded the connection between them. Both were there. The answer to “who used this?” changed one row later.
+
+Give a person and an agent [the same typed way to look](halo/ARCHITECTURE.md#reading-at-the-event-horizon). Keep the file, the moment and the connection distinct. How much of that moment could we still open after closing the project?
+
+We saved a Core image, closed the reader and edited the file. A second process could still use the first reader's bookmark and ID to find the original bytes. That makes a useful handoff. Opening the folder afresh gives us a new history.
+
+## 2026-12-18 · What can a bookmark tell a stranger?
+
+We replayed ten Softkitchen revisions through Core. A fresh agent got [one bookmark](halo/ARCHITECTURE.md#reading-at-the-event-horizon) three revisions from the end. At first the client could not even discover the tools. Two missing cache fields stopped it before the first question.
+
+With discovery fixed, the agent identified all 15 changed files and their earlier IDs where they existed. It could tell us how the reader changed. It missed Hot Skillet's role and spent 47 of 102 reads on lockfiles. What would have let it ask a smaller question?

@@ -4,7 +4,7 @@
 
 | What a person wants to do | Argument to `prove.py` | Evidence |
 | --- | --- | --- |
-| [Inspect files without starting a program](core.md) | `core` | A query finds the source, excludes a private file and rejects a request to run it |
+| [Inspect files without starting a program](core.md) | `core` | A query excludes private names and rejects a launch. An MCP client can read a held file after an edit and reopen a saved ID in another process. |
 | [Run once or supply a command](launch.md) | `launch` | Output, arguments, input, exit code and absence of a new document |
 | [Keep working through a bad edit](watch.md) | `watch` | The previous process survives a failed check and a valid edit replaces it |
 | [Move or recover source](history.md) | `history` | A usable copy, an untouched original and refusal to launch a corrupt record |

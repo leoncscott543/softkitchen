@@ -2,6 +2,7 @@
 //! posting lists. Its only connection to capture is immutable page leases.
 mod archive;
 mod capture;
+mod mcp;
 mod plain;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod screen;
@@ -25,6 +26,7 @@ use std::{
 #[derive(Default, PartialEq, Eq)]
 pub struct Options {
     pub build: bool,
+    pub mcp: bool,
     pub plain: bool,
     pub filter: String,
     pub open: bool,
@@ -38,6 +40,7 @@ struct Feed {
     excluded: AtomicUsize,
     lost: AtomicUsize,
     retries: AtomicUsize,
+    indexed: AtomicBool,
     done: AtomicBool,
     stop: AtomicBool,
 }
@@ -68,6 +71,7 @@ impl Feed {
                 excluded: AtomicUsize::new(0),
                 lost: AtomicUsize::new(0),
                 retries: AtomicUsize::new(0),
+                indexed: AtomicBool::new(false),
                 done: AtomicBool::new(false),
                 stop: AtomicBool::new(false),
             },
@@ -112,7 +116,14 @@ impl Feed {
 pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String> {
     if opts.open {
         let filter = Query::parse(&opts.filter)?;
-        archive::open(&root, &filter).map_err(|e| e.to_string())?;
+        archive::open(&root, |image, mode| {
+            if opts.mcp {
+                mcp::run(mcp::Input::Saved(image.view()))
+            } else {
+                archive::stream(image, &filter, mode)
+            }
+        })
+        .map_err(|e| e.to_string())?;
         return Ok(ExitCode::SUCCESS);
     }
     if !root.is_dir() {
@@ -147,7 +158,9 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
             result?;
             built?
         });
-        let display = if interactive {
+        let display = if opts.mcp {
+            mcp::run(mcp::Input::Live(&feed, &mut index))
+        } else if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
                 screen::run(&feed, &mut index, &opts.filter, filter)

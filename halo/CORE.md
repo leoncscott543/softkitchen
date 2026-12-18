@@ -1,6 +1,6 @@
 # Halo Core
 
-[Kitchen](../KITCHEN.md) · [Architecture](ARCHITECTURE.md#5-design-memory-around-the-work) · [Pool API](core/lib.rs) · [Measurements](MEASUREMENTS.md) · [Agent guide](../.agents/skills/halo-core/SKILL.md)
+[Kitchen](../KITCHEN.md) · [Architecture](ARCHITECTURE.md#5-design-memory-around-the-work) · [Read with Rust or MCP](HORIZON.md) · [Pool API](core/lib.rs) · [Measurements](MEASUREMENTS.md) · [Agent guide](../.agents/skills/halo-core/SKILL.md)
 
 **Open a directory. Keep working in it.** Halo can start before the first file exists. One local pool connects each observed version to the things we learn about it. Hold an old observation, change a file twice and come back. The bytes under your finger should still be there.
 
@@ -9,6 +9,8 @@ cargo run --release --locked -- --core .
 ```
 
 With a built executable, use `halo --core PATH`. The path defaults to the current directory. On Windows you can make a shortcut to `halo.exe` with `--core` in its arguments and drop a folder on it. No manifest, compiler, daemon, network or project setup is required. The ordinary [supervisor](RELEASE.md) is a separate command that can run software and write project history. Core holds its data in memory until you close it.
+
+For [the same view in a program or an agent](HORIZON.md), keep a `Moment` in Rust or the `at` returned by `halo_query`. Use it with `halo_read` after an edit. To share the exact same session with another reader, [save a Core image](#save-one-moment) and open it with `halo --mcp --open FILE.core.halo`.
 
 ## Hold the stream
 

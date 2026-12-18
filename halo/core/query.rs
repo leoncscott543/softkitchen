@@ -217,6 +217,9 @@ impl Pool {
         if let Some(k) = q.kind {
             consider(self.by_kind[k as usize].select(lo, hi));
         }
+        if q.head {
+            consider(self.path_rows.select(lo, hi));
+        }
         if let Some(r) = q.relation {
             consider(self.by_rel[r as usize].select(lo, hi));
         }
@@ -305,7 +308,7 @@ impl Pool {
                 .is_none_or(|line| self.witness(n, line).is_some_and(|id| id <= plan.cut))
     }
 
-    fn is_head(&self, n: u32, name: u32, cut: u32) -> bool {
+    pub(super) fn is_head(&self, n: u32, name: u32, cut: u32) -> bool {
         let versions = postings(&self.versions, name);
         let end = if cut == self.len {
             versions.len()

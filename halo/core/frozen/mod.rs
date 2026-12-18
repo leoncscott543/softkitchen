@@ -233,7 +233,7 @@ impl<'a> Frozen<'a> {
         Page::open(self.pages.item(i), self.page_len(i)).expect("checked page")
     }
 
-    fn at(&self, id: Id) -> Option<(Page<'a>, usize)> {
+    fn cell(&self, id: Id) -> Option<(Page<'a>, usize)> {
         if self.id(id.number)? != id {
             return None;
         }
@@ -242,7 +242,11 @@ impl<'a> Frozen<'a> {
     }
 
     pub fn get(&self, id: Id) -> Option<Record<'a>> {
-        let (page, i) = self.at(id)?;
+        let (page, i) = self.cell(id)?;
+        self.decode(id, &page, i)
+    }
+
+    fn decode(&self, id: Id, page: &Page<'_>, i: usize) -> Option<Record<'a>> {
         let value = |f| page.at(f, i);
         let word = |f| u32::try_from(value(f)).ok();
         let kind = *Kind::ALL.get(word(Field::Kind)? as usize)?;
@@ -305,13 +309,13 @@ impl<'a> Frozen<'a> {
     }
 
     pub fn location(&self, id: Id) -> Option<(Id, u64)> {
-        let (page, i) = self.at(id)?;
+        let (page, i) = self.cell(id)?;
         if page.at(Field::Kind, i) != Kind::Instruction as u64 {
             return None;
         }
         let end = boundary(self.runs, 16, |r| u32_at(r, 0) <= id.number);
         let run = self.runs.get(end.checked_sub(16)?..end)?;
-        let (start, j) = self.at(self.id(u32_at(run, 0))?)?;
+        let (start, j) = self.cell(self.id(u32_at(run, 0))?)?;
         let delta = page.at(Field::Y, i).checked_sub(start.at(Field::Y, j))?;
         Some((self.id(u32_at(run, 4))?, u64_at(run, 8).checked_add(delta)?))
     }
@@ -344,6 +348,16 @@ impl<'a> FrozenBytes<'a> {
     }
     pub fn is_empty(&self) -> bool {
         self.end == self.start
+    }
+    pub fn slice(&self, range: std::ops::Range<usize>) -> Option<Self> {
+        if range.start > range.end || range.end > self.len() {
+            return None;
+        }
+        Some(Self {
+            start: self.start + range.start,
+            end: self.start + range.end,
+            ..*self
+        })
     }
     /// The suffix of one physical block, bounded to this record's range.
     pub fn chunk_at(&self, offset: usize) -> Option<&'a [u8]> {

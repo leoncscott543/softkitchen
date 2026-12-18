@@ -1,5 +1,6 @@
 """Drive the built Halo executable in isolated, disposable project directories."""
 
+import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
@@ -78,6 +79,110 @@ class TerminalTest(unittest.TestCase):
         self.assertEqual(refused.returncode, 2, refused.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual(set(self.project.iterdir()), {source, private, attachments, guide})
+
+    def start_mcp(self, *args):
+        self.start_watch("--mcp", *args)
+        request_id = 0
+
+        def request(method, **params):
+            nonlocal request_id
+            request_id += 1
+            params["_meta"] = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                               "io.modelcontextprotocol/clientCapabilities": {}}
+            message = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+            self.halo.stdin.write(json.dumps(message) + "\n")
+            self.halo.stdin.flush()
+            response = json.loads(self.until(""))
+            self.assertEqual(response["id"], request_id)
+            self.assertEqual(response["result"]["resultType"], "complete")
+            return response["result"]
+
+        def tool(name, *, error=False, **arguments):
+            result = request("tools/call", name=name, arguments=arguments)
+            self.assertEqual(result["isError"], error, result)
+            if not error:
+                self.assertEqual(result["structuredContent"], json.loads(result["content"][0]["text"]))
+                return result["structuredContent"]
+
+        discovery = request("server/discover")
+        self.assertIn("2026-07-28", discovery["supportedVersions"])
+        listing = request("tools/list")
+        for result in (discovery, listing):
+            self.assertEqual(result["ttlMs"], 0)
+            self.assertEqual(result["cacheScope"], "private")
+        tools = listing["tools"]
+        self.assertEqual([t["name"] for t in tools], ["halo_query", "halo_read"])
+        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+        return tool
+
+    def test_core_mcp_reopens_the_same_evidence_in_another_process(self):
+        source = self.project / "main.c"
+        source.write_bytes(b"1+1")
+        image = self.root / "dinner.core.halo"
+        save = self.run_cli("--core", "--once", "--save", image, self.project)
+        self.assertEqual(save.returncode, 0, save.stderr)
+        tool = self.start_mcp("--open", image)
+        old = tool("halo_read", path="main.c")
+        self.assertEqual(old["data"], {"text": "1+1"})
+        self.stop_watch()
+        source.write_bytes(b"9+1")
+        tool = self.start_mcp("--open", image)
+        row = tool("halo_query", select={"history": "main.c"}, at=old["at"])["records"]
+        self.assertEqual(row, [old["record"]])
+        self.assertEqual(tool("halo_read", id=row[0]["id"], at=old["at"]), old)
+        self.stop_watch()
+        image.write_bytes(image.read_bytes()[:-1])
+        for args in [("--open", image), ("--open", image, "--build"), ("--once", self.project),
+                     ("--plain", self.project), (self.project, "--exec", "refuse"), ()]:
+            bad = self.run_cli("--mcp", *args, input="")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertEqual(bad.stdout, "")
+
+    def test_core_mcp_keeps_the_same_moment_across_an_edit(self):
+        source = self.project / "main.c"
+        source.write_bytes(b"1+1")
+        (self.project / ".env.local").write_bytes(b"excluded")
+        (self.project / "empty").touch()
+        (self.project / "binary").write_bytes(b"\xff\x00\x02")
+        tool = self.start_mcp(self.project)
+        first = tool("halo_query", select="state", limit=1)
+        at = first["at"]
+        original = tool("halo_read", path="main.c", at=at)
+        old = original["record"]["id"]
+        self.assertEqual(original["data"], {"text": "1+1"})
+        ready = self.root / "new.c"
+        ready.write_bytes(b"9+1")
+        ready.replace(source)
+        deadline = time.monotonic() + 15
+        while True:
+            current = tool("halo_read", path="main.c")
+            if current["data"] == {"text": "9+1"}:
+                break
+            self.assertLess(time.monotonic(), deadline, current)
+            time.sleep(0.02)
+        new = current["record"]["id"]
+        self.assertNotEqual(old, new)
+        self.assertEqual(tool("halo_read", path="main.c", at=at), original)
+        self.assertEqual(tool("halo_read", id=old, offset=1, limit=1)["data"], {"text": "+"})
+        self.assertEqual(tool("halo_read", path="empty")["data"], {"text": ""})
+        self.assertEqual(tool("halo_read", path="binary")["data"], {"hex": "ff0002"})
+        self.assertIsNone(tool("halo_read", path=".")["data"])
+        rest = tool("halo_query", select="state", at=at, before=first["next"])
+        rows = first["records"] + rest["records"]
+        self.assertEqual({r["name"] for r in rows}, {".", "main.c", "empty", "binary"})
+        self.assertEqual([r["id"] for r in rows if r["name"] == "main.c"], [old])
+        self.assertEqual(tool("halo_query", select={"to": old}, at=at)["records"], [])
+        claim, = tool("halo_query", select={"to": old})["records"]
+        self.assertEqual(claim["link"]["relation"], "revision")
+        self.assertIn(claim, tool("halo_query", select={"from": new})["records"])
+        self.assertIn(claim, tool("halo_query", select={"since": at})["records"])
+        tool("halo_read", id=new, at=at, error=True)
+        tool("halo_read", path=".env.local", error=True)
+        tool("halo_read", path="../outside", error=True)
+        tool("halo_query", select={"kind": "fiction"}, error=True)
+        self.assertEqual(tool("halo_read", id=old)["data"], original["data"])
+        self.stop_watch()
+        self.assertFalse(self.record.exists())
 
     def test_readme_prints_or_creates_without_overwriting(self):
         manual = self.run_cli("--readme", encoding="utf-8")
@@ -166,8 +271,11 @@ class TerminalTest(unittest.TestCase):
             return
         try:
             if self.halo.poll() is None:
-                self.halo.stdin.write("\n")
-                self.halo.stdin.flush()
+                if "--mcp" in self.halo.args:
+                    self.halo.stdin.close()
+                else:
+                    self.halo.stdin.write("\n")
+                    self.halo.stdin.flush()
                 self.halo.wait(timeout=10)
             self.assertEqual(self.halo.returncode, 0, self.log[-12:])
         finally:

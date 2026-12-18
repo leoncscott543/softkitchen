@@ -1,14 +1,16 @@
 //! One indexed, append-only memory pool per session. See [the guide](../CORE.md).
 //!
 //! ```
-//! use halo_core::{Kind, Pool, Query};
+//! use halo_core::{Pool, Select};
 //! let mut p = Pool::new()?;
 //! let old = p.put("main.c", "c", b"1+1")?;
-//! let now = p.put("main.c", "c", b"9+1")?;
-//! assert_eq!(p.bytes(old).unwrap().byte(0), Some(b'1'));
-//! assert_eq!(p.get(now).unwrap().kind, Kind::File);
-//! assert_eq!(p.count(&Query::parse("kind=file")?), 2);
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! let then = p.moment();
+//! p.put("main.c", "c", b"9+1")?;
+//! let past = p.at(then)?;
+//! assert_eq!(past.head("main.c").unwrap().id, old);
+//! assert_eq!(past.bytes(old)?.unwrap().byte(0), Some(b'1'));
+//! assert_eq!(p.view().query(Select::History("main.c"))?.count(), 2);
+//! # Ok::<(), halo_core::Error>(())
 //! ```
 #![deny(unsafe_code)]
 mod bytes;
@@ -16,6 +18,7 @@ mod code;
 #[allow(unsafe_code)]
 mod columns;
 mod frozen;
+mod horizon;
 mod live;
 pub use frozen::{Frozen, FrozenBytes, FrozenStats};
 pub use live::{CapturePool, Reader};
@@ -28,6 +31,7 @@ use bytes::Arena;
 pub use bytes::{BLOCK, Bytes, Prepared};
 pub use columns::{Batch, ROWS, Sealed};
 use columns::{Page, Row};
+pub use horizon::{Contents, Horizon, Moment, Select};
 use index::Index;
 pub use query::{Aggregate, Query};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc, time::Instant};
@@ -42,6 +46,7 @@ pub enum Error {
     BodyTooLarge,
     DigestConflict,
     UnknownId,
+    UnknownMoment,
     InvalidRange,
     InvalidKind,
     InvalidRelation,
@@ -57,6 +62,7 @@ impl fmt::Display for Error {
             Self::BodyTooLarge => "a body exceeds the 32-bit span limit",
             Self::DigestConflict => "digest matched unequal bytes",
             Self::UnknownId => "unknown ID in this session",
+            Self::UnknownMoment => "moment outside this session or beyond the view",
             Self::InvalidRange => "range outside the parent bytes",
             Self::InvalidKind => "this record kind requires a typed constructor",
             Self::InvalidRelation => "relation does not accept those endpoints",
@@ -324,6 +330,7 @@ pub struct Pool<const INDEXED: bool = true> {
     by_line: Postings,
     by_scope: Postings,
     versions: Postings,
+    path_rows: Index,
     paths: Vec<u32>,
     code: code::Code,
     logical: u64,
@@ -364,6 +371,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
             by_line: HashMap::new(),
             by_scope: HashMap::new(),
             versions: HashMap::new(),
+            path_rows: Index::default(),
             paths: Vec::new(),
             code: code::Code::default(),
             logical: 0,
@@ -421,7 +429,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
         .flat_map(|index| index.values())
         .map(|ids| ids.len())
         .sum::<usize>();
-        packed + direct * size_of::<u32>()
+        packed + self.path_rows.bytes() + direct * size_of::<u32>()
     }
 
     /// Only completed pages can escape the writer. The live tail remains visible via batches().
@@ -702,12 +710,18 @@ impl<const INDEXED: bool> Pool<INDEXED> {
         if !INDEXED && prev.is_none() {
             self.paths.push(name);
         }
-        if let Some(port) = &mut self.port {
-            port.heads.push(id.number);
-        }
-        self.versions.entry(name).or_default().push(id.number);
-        self.posting_words += 1;
+        self.remember_version(name, id.number);
         Ok(id)
+    }
+
+    fn remember_version(&mut self, name: u32, n: u32) {
+        self.versions.entry(name).or_default().push(n);
+        self.posting_words += 1 + usize::from(INDEXED);
+        if INDEXED {
+            self.path_rows.push(n);
+        } else if let Some(port) = &mut self.port {
+            port.heads.push(n);
+        }
     }
 
     /// A child view refers to its parent's body and has one navigable, scoped part link.

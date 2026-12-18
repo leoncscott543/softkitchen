@@ -16,8 +16,6 @@ class VersionTest(unittest.TestCase):
         for path in ("AGENTS.md", "JOURNAL.md", "halo/README.md", "halo/lab/src/main.rs",
                      ".github/ISSUE_TEMPLATE/feature.yml", ".agents/skills/verify-halo/SKILL.md"):
             self.assertEqual(version.plan(same, same, {path}), (False, False))
-        for path in ("scripts/release.py", ".github/workflows/halo.yml", "halo/test_cli.py"):
-            self.assertEqual(version.plan(same, same, {path}), (True, False))
         for path in ("halo/cli.rs", "halo/RELEASE.md", "scripts/halo.cmd", "scripts/package.py",
                      "scripts/targets.json", "Cargo.lock", "halo.sh", "scripts/cosmopolitan-icon.patch"):
             with self.assertRaises(ValueError, msg=path):
@@ -25,6 +23,19 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(version.plan(same, (0, 2, 0), {"Cargo.toml"}), (True, True))
         with self.assertRaises(ValueError):
             version.plan(same, (0, 0, 99), {"Cargo.toml"})
+
+    def test_integration_checks_run_on_their_hosts_without_releasing(self):
+        same = (0, 1, 2)
+        for path in (".github/workflows/halo.yml", "scripts/version.py", "scripts/release.py",
+                     "scripts/test-msvc.cmd", "scripts/handoff.py", "tests/core_cli.rs",
+                     "halo/test_cli.py", "halo/fixtures/dinner/main.c", "halo/fixtures/embedded.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(version.plan(same, same, {path}), (True, False))
+        # A fixture cannot mask a simultaneous edit to the actual product.
+        mixed = {"halo/fixtures/embedded.rs", "halo/cli.rs"}
+        with self.assertRaisesRegex(ValueError, "Product changed"):
+            version.plan(same, same, mixed)
+        self.assertEqual(version.plan(same, (0, 1, 3), mixed), (True, True))
 
     def test_only_plain_semver(self):
         for invalid in ("01.2.3", "1.2", "1.2.3-rc", "1.2.3/other", "1.2.３"):

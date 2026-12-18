@@ -794,7 +794,13 @@ impl Screen {
                     " {} {}",
                     if selected { "›" } else { " " },
                     if edit.path {
-                        tail(&view::clean(p.get(id).unwrap().name), w - 3)
+                        let record = p.get(id).unwrap();
+                        let name = view::clean(record.name);
+                        if record.ty == ENTRY {
+                            format!("{} …", tail(&name, w.saturating_sub(5)))
+                        } else {
+                            tail(&name, w - 3)
+                        }
                     } else {
                         format!(
                             "#{:<7} {:<9} {}",

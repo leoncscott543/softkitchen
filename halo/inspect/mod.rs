@@ -20,7 +20,7 @@ use std::{
     process::ExitCode,
     sync::{
         Mutex, RwLock,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -39,6 +39,9 @@ pub struct Options {
 
 struct Feed {
     pool: RwLock<CapturePool>,
+    // A reader can move one discovered file ahead of the opening scan.
+    // Only an ID from that scan is eligible, never a user-supplied path.
+    priority: Option<AtomicU32>,
     reader: thread::Thread,
     status: Mutex<String>,
     excluded: AtomicUsize,
@@ -69,6 +72,7 @@ impl Feed {
         Ok((
             Self {
                 pool: RwLock::new(source),
+                priority: None,
                 reader: thread::current(),
                 status: Mutex::new("scanning".into()),
                 excluded: AtomicUsize::new(0),
@@ -149,12 +153,15 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
             events::Events::open(path)
         })
         .transpose()?;
-    let (feed, mut index) = Feed::pair(Limits::default())?;
+    let (mut feed, mut index) = Feed::pair(Limits::default())?;
     let interactive = cfg!(any(windows, target_os = "linux", target_os = "macos"))
         && !once
         && !opts.plain
         && io::stdout().is_terminal()
         && io::stdin().is_terminal();
+    if interactive {
+        feed.priority = Some(AtomicU32::new(0));
+    }
     if opts.goto.is_some() && (!interactive || !opts.filter.is_empty()) {
         return Err(
             "Use --goto in the interactive explorer. The plain stream accepts line PATH:N.".into(),

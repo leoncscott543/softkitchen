@@ -84,6 +84,23 @@ impl Tree {
             self.paths.clear();
             self.cut = 0;
         }
+        // A name can be observed before a file has bytes. At a held prefix
+        // it must stay in that state until the reader explicitly advances.
+        {
+            let pending = Query {
+                kind: Some(Kind::Data),
+                ty: Some(super::worktree::ENTRY.into()),
+                after: self.cut,
+                at: Some(cut),
+                ..Query::default()
+            };
+            for id in p.select(&pending) {
+                let path = p.get(id).unwrap().name;
+                if p.head_at(path, cut).is_none() {
+                    changed |= self.put(path, id, false);
+                }
+            }
+        }
         // Ask only the four path indexes for changes. `head` also excludes
         // compiler and watcher gaps, even if they carry a real path's name.
         for kind in [Kind::Removed, Kind::Directory, Kind::File, Kind::Gap] {

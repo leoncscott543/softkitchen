@@ -101,13 +101,28 @@ impl Prompt {
             at: Some(cut),
             ..Query::default()
         };
+        let mut queued = Query {
+            kind: Some(Kind::Data),
+            ty: Some(ENTRY.into()),
+            name: Some(name.to_owned()),
+            at: Some(cut),
+            ..Query::default()
+        };
+        let pending = |id: &Id| p.head_at(p.get(*id).unwrap().name, cut).is_none();
         let exact = p
             .head_at(name, cut)
-            .filter(|&id| p.get(id).unwrap().kind == Kind::File);
+            .filter(|&id| p.get(id).unwrap().kind == Kind::File)
+            .or_else(|| p.select(&queued).find(pending));
+        queued.name = None;
+        queued.contains = query.contains.clone();
         self.suggestions.extend(
             exact
                 .into_iter()
-                .chain(p.select(&query).filter(|&id| Some(id) != exact))
+                .chain(
+                    p.select(&query)
+                        .chain(p.select(&queued).filter(pending))
+                        .filter(|&id| Some(id) != exact),
+                )
                 .take(8),
         );
     }
@@ -254,6 +269,22 @@ impl Screen {
             .filter(|_| prompt.selected == 0)
             .or_else(|| prompt.suggestions.get(prompt.selected).copied())
             .ok_or("no matching file here")?;
+        let record = p.get(file).unwrap();
+        if record.ty == ENTRY {
+            if self.held.is_some() || self.page.query.at.is_some() {
+                return Err("held before file read · End returns live".into());
+            }
+            if !self.tree.reveal(record.name) {
+                return Err("file unavailable at this position".into());
+            }
+            self.page = Page {
+                awaiting: Some((file, index.unwrap_or(0))),
+                ..Page::default()
+            };
+            self.explorer = None;
+            self.trail.clear();
+            return Ok(());
+        }
         if let Some(n) = index {
             if source::Lines::new(p.bytes(file).unwrap())
                 .range(n)

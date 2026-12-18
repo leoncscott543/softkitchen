@@ -79,6 +79,11 @@ pub(super) fn run(
                 term.draw(|frame| {
                     screen.sync(p);
                     screen.land(p, !pending && state.state != "scanning");
+                    if !screen.page.stream && screen.held.is_none() {
+                        if let (Some(id), Some(slot)) = (screen.pending_entry(p), &feed.priority) {
+                            slot.store(id.number(), Ordering::Relaxed);
+                        }
+                    }
                     screen.paint(frame.buffer_mut(), p, &state);
                 })?;
                 previous = Some(state);

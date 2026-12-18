@@ -85,6 +85,11 @@ pub(super) fn links(p: &Pool, id: Id, at: u32, skip: usize, limit: usize) -> Vec
     if let Some((s, _)) = r.sample {
         add(s, "series");
     }
+    if r.kind == Kind::Data && r.ty == super::worktree::ENTRY {
+        if let Some(head) = p.head_at(r.name, at) {
+            add(head, "at path");
+        }
+    }
     let samples = Query {
         series: Some(id.number()),
         at: Some(at),

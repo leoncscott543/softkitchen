@@ -1,6 +1,86 @@
 use super::*;
 
 #[test]
+fn quick_open_follows_a_discovered_name_to_the_requested_line() {
+    let mut p = Pool::new().unwrap();
+    let a = p.put("a.py", "utf8", b"first").unwrap();
+    let name = "other/last.py";
+    let entry = p
+        .add(Kind::Data, name, ENTRY, None, Evidence::Observed)
+        .unwrap();
+    p.add(
+        Kind::Data,
+        "other/last.py.txt",
+        ENTRY,
+        None,
+        Evidence::Observed,
+    )
+    .unwrap();
+    let cut = p.len();
+    let mut s = screen(&p, "");
+    assert!(s.input(&p, KeyEvent::new(Char('p'), KeyModifiers::CONTROL)));
+    s.paste(&p, "other/last.py:2");
+    assert_eq!(s.edit.as_ref().unwrap().suggestions[0], entry);
+    key(&mut s, &p, Enter);
+    assert_eq!(s.path(), name);
+    assert!(text(&draw(&mut s, &p, 120, 28)).contains("Reading selected file"));
+    assert_eq!(s.pending_entry(&p), Some(entry));
+    assert!(s.document.is_none());
+    let mut removed = screen(&p, "");
+    assert!(removed.tree.reveal(name));
+    removed.touched = true;
+    removed.sync(&p);
+    key(&mut removed, &p, Enter);
+    assert!(detail::links(&p, entry, cut, 0, 1).is_empty());
+    let new = p.put(name, "utf8", b"one\ntwo").unwrap();
+    s.sync(&p);
+    assert_eq!((s.page.focus, s.page.line), (Pane::Source, 1));
+    assert_eq!(s.page.card.id, Some(new));
+    assert_eq!(detail::links(&p, entry, p.len(), 0, 1)[0].target, new);
+    let mut q = prompt::Prompt::start(name.into(), true, &p, p.len());
+    assert_eq!(q.suggestions[0], new);
+    assert!(!q.suggestions.contains(&entry));
+    p.remove(name).unwrap();
+    removed.sync(&p);
+    assert!(removed.error.as_ref().unwrap().contains("disappeared"));
+    q.refresh(&p, p.len());
+    assert!(!q.suggestions.contains(&entry));
+    s.sync(&p);
+    assert!(!s.tree.reveal(name));
+    assert!(s.tree.reveal("a.py"));
+    assert_eq!(s.tree_id(), Some(a));
+}
+
+#[test]
+fn queued_file_cannot_move_a_held_reader_or_interrupt_new_navigation() {
+    let mut p = Pool::new().unwrap();
+    let a = p.put("a", "utf8", b"first").unwrap();
+    let entry = p
+        .add(Kind::Data, "b", ENTRY, None, Evidence::Observed)
+        .unwrap();
+    let mut held = screen(&p, "");
+    for k in [Down, Char(' '), Enter] {
+        key(&mut held, &p, k);
+    }
+    assert!(held.error.as_ref().unwrap().contains("held"));
+    let mut moved = screen(&p, "");
+    for k in [Down, Enter, Up] {
+        key(&mut moved, &p, k);
+    }
+    let file = p.put("b", "utf8", b"second").unwrap();
+    for reader in [&mut held, &mut moved] {
+        reader.sync(&p);
+    }
+    assert_eq!(moved.page.card.id, Some(a));
+    assert_eq!(moved.page.focus, Pane::Tree);
+    assert_eq!(held.page.card.id, Some(entry));
+    assert_eq!(held.pending_entry(&p), Some(entry));
+    assert!(detail::links(&p, entry, held.painted, 0, 1).is_empty());
+    key(&mut held, &p, End);
+    assert_eq!(held.page.card.id, Some(file));
+}
+
+#[test]
 fn field_view_exposes_typed_values_and_navigable_claims() {
     use halo_core::Value;
     let mut p = Pool::new().unwrap();

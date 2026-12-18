@@ -1,6 +1,9 @@
 //! Observe regular files while they change, including generated worktree inputs.
 //! Filesystem notifications are hints. Reconcile after loss and on a timer.
 use super::Feed;
+mod opening;
+
+pub(super) const ENTRY: &str = "dir-entry";
 use crate::document;
 use halo_core::{CapturePool as Pool, Error, Evidence, Id, Relation};
 use std::{
@@ -350,6 +353,7 @@ impl<'a> Tree<'a> {
             Visit::Scan
         };
         let mut next_edit = Instant::now();
+        let mut opening = opening::Opening::default();
         // A recorder can only refer to a file directly in the project root.
         // Wait for that observation (or the end of the root directory) before
         // binding the first log byte, then let it advance during the walk.
@@ -406,10 +410,10 @@ impl<'a> Tree<'a> {
                 if self.feed.stopping() {
                     return Ok(());
                 }
-                if path_name(&path).is_none() {
+                let Some(name) = path_name(&path) else {
                     excluded += 1;
                     continue;
-                }
+                };
                 // On Windows the directory entry already carries this metadata.
                 // A file read still verifies the opened handle and the final path.
                 let Ok(meta) = entry.metadata() else {
@@ -428,6 +432,17 @@ impl<'a> Tree<'a> {
                         pending.push_back(path.clone());
                     }
                 }
+                // A partial recorder header could still name any root file.
+                let waiting = !tracing && self.events.is_some() && source.is_none();
+                if self.pass == 1
+                    && self.feed.priority.is_some()
+                    && !waiting
+                    && first != Some(path.as_path())
+                    && source.as_ref() != Some(&path)
+                    && opening.discover(self, &path, &name, &meta)?
+                {
+                    continue;
+                }
                 self.sample(&path, &meta, visit)?;
                 if !tracing && source.as_ref() == Some(&path) {
                     self.poll_events()?;
@@ -442,6 +457,7 @@ impl<'a> Tree<'a> {
                 tracing = true;
             }
         }
+        opening.read(self, &mut next_edit)?;
         self.feed.excluded.store(excluded, Ordering::Relaxed);
         if !complete {
             if !self.incomplete {

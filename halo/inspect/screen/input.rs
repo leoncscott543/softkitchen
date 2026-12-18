@@ -298,6 +298,13 @@ impl Screen {
                 self.tree.toggle()
             }
             Tree if self.document.is_some() => self.focus(Source),
+            Tree if self.pending_entry(p).is_some() => {
+                if self.held.is_some() {
+                    self.error = Some("held before file read · End returns live".into());
+                } else {
+                    self.page.awaiting = self.pending_entry(p).map(|id| (id, 0));
+                }
+            }
             Source => self.focus(if self.matches.is_empty() { Bytes } else { Flow }),
             Links => {
                 if let Some(link) = self.active_link(p) {
@@ -445,6 +452,7 @@ impl Screen {
         self.touched = true;
         self.error = None;
         self.last_click = None;
+        self.page.awaiting = None;
         if self.usage.open {
             return self.usage.input(key.code);
         }
@@ -757,7 +765,11 @@ impl Screen {
                                     .1
                                     .map_or(String::new(), |n| format!(":{n}"));
                                 prompt.text = format!("{}{suffix}", p.get(id).unwrap().name);
-                                prompt.selected = 0;
+                                prompt.selected = prompt
+                                    .suggestions
+                                    .iter()
+                                    .position(|&n| n == id)
+                                    .unwrap_or(0);
                                 prompt.caret = prompt.text.len();
                             } else if !prompt.text.starts_with('#') {
                                 if let Some(i) = prompt.suggestions.iter().position(|&n| n == id) {
@@ -774,6 +786,7 @@ impl Screen {
             };
         }
         let before = self.page.focus;
+        self.page.awaiting = None;
         if hit != Some(Action::Key(KeyCode::Char('r'))) {
             self.next_step = None;
         }

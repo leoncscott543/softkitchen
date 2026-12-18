@@ -178,6 +178,7 @@ impl Screen {
             let missing = entry
                 .id
                 .is_some_and(|id| p.get(id).unwrap().kind == Kind::Gap);
+            let pending = record.is_some_and(|r| r.ty == ENTRY);
             let glyph = if missing {
                 "! "
             } else if entry.directory {
@@ -192,8 +193,12 @@ impl Screen {
             };
             let used = put(buf, r, glyph, if missing { WARN } else { QUIET });
             let area = rest(r, used);
-            let text = tail(&label, area.width);
-            put(buf, area, text, if missing { WARN } else { ink });
+            // Let a confirmed read erase the mark without moving the name.
+            let text = tail(&label, area.width.saturating_sub(2 * u16::from(pending)));
+            let printed = put(buf, area, text, if missing { WARN } else { ink });
+            if pending {
+                put(buf, rest(area, printed), " …", QUIET);
+            }
             if folder {
                 self.bind(part(r, 0, 2), Action::ToggleTree(index));
             }
@@ -477,6 +482,7 @@ impl Screen {
             use history::Layer;
             let message = match self.history.layer {
                 Layer::All if self.held.is_some() => "No events at this point",
+                Layer::All if self.pending_entry(p).is_some() => "Reading selected file…",
                 Layer::All => "Save a file here to begin",
                 Layer::Code => "No code mapped here",
                 Layer::Runs => "No reported executions",

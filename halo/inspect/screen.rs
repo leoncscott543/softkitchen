@@ -1,6 +1,6 @@
 //! One cursor into Core, seen from a folder, a source line or a query. Input
 //! always acts on the last painted prefix, even when capture has moved on.
-use super::{Feed, detail, source, tree::Tree, view};
+use super::{Feed, detail, source, tree::Tree, view, worktree::ENTRY};
 use halo_core::{Id, Kind, Pool, Query};
 use ratatui::layout::Rect;
 use std::{io, ops::Range, sync::atomic::Ordering};
@@ -56,6 +56,8 @@ struct Page {
     stepping: bool,
     // An explicit jump can visit a file no longer in the live tree.
     exact: Option<Id>,
+    // Enter can arrive before the watcher has read the selected file.
+    awaiting: Option<(Id, usize)>,
     inspecting: bool,
     card: Card,
 }
@@ -165,6 +167,10 @@ impl Screen {
 
     fn tree_id(&self) -> Option<Id> {
         self.tree.row(self.tree.selected()).and_then(|r| r.id)
+    }
+
+    fn pending_entry(&self, p: &Pool) -> Option<Id> {
+        self.tree_id().filter(|&id| p.get(id).unwrap().ty == ENTRY)
     }
 
     fn history_visible(&self) -> bool {
@@ -309,6 +315,34 @@ impl Screen {
         }
         self.tree.sync(p, self.painted);
         self.select_initial(p);
+        if let Some((entry, line)) = self.page.awaiting {
+            let name = p.get(entry).unwrap().name;
+            if name != self.path() {
+                self.page.awaiting = None;
+                if p.head_at(name, self.painted)
+                    .is_some_and(|id| p.get(id).unwrap().kind == Kind::Removed)
+                {
+                    self.error = Some("file disappeared before it could be read".into());
+                }
+            } else if let Some(head) = p.head_at(name, self.painted) {
+                self.page.awaiting = None;
+                if p.get(head).unwrap().kind == Kind::File {
+                    self.source(p);
+                    self.page.focus = Pane::Source;
+                    self.page.line = line;
+                    if line > 0
+                        && self
+                            .document
+                            .as_mut()
+                            .is_none_or(|d| d.range(line).is_none())
+                    {
+                        self.error = Some("line outside this file".into());
+                    }
+                } else {
+                    self.error = Some("file unavailable · inspect its latest record".into());
+                }
+            }
+        }
         let id = if self.page.stream {
             self.stream_id(p, self.page.position)
         } else {

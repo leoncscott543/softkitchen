@@ -29,7 +29,9 @@ git diff
 python -B scripts/kitchen.py save -m "Keep the prior program alive after a failed check" -- halo/supervisor/process.rs halo/test_cli.py
 ```
 
-Name individual files. `save` refuses pre-staged changes, checks whitespace, commits and pushes the checkpoint. Each feature push gets quick checks. In a single-branch clone, Git may track only main. The helper pushes the feature by commit ID and preserves that fetch setting. In a shallow clone, verification reads the merge and its parents in a temporary repository.
+Name individual files. `save` refuses pre-staged changes, checks whitespace, commits and pushes the checkpoint. It checks every path component for local attachments and credential files. Removing a private file in a later commit leaves its bytes in Git history, so the helper also checks every outgoing commit. If it stops, move the intended changes to a clean branch before sharing them. Leave private material local.
+
+Each feature push gets quick checks. In a single-branch clone, Git may track only main. The helper pushes the feature by commit ID and preserves that fetch setting. In a shallow clone, verification reads the merge and its parents in a temporary repository.
 
 For a local run without publishing, use `python -B scripts/kitchen.py check`. Exercise the changed behavior yourself and record the recovery path. See the [feature list](FEATURES.md) for examples.
 

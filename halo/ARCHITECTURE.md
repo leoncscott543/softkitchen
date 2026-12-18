@@ -12,6 +12,8 @@
 
 ### The project document
 
+An attachment shared with an agent can sit beside the source. The [watcher](supervisor/watch.rs) skips `.codex-attachments` at every depth. Core and the [snapshot writer](document.rs) exclude that name too, including changes of case. Reading an older document keeps its original path rules so a new exclusion cannot lock someone out of a saved project. An upgrade leaves every byte of earlier history in place.
+
 The executable supplies the engine. A [`.halo` document](document.rs) carries the project's identity and editable history between sessions. On the first successful launch in automatic watch mode, Halo creates a local [redb store](store.rs) with a random 128-bit project ID. One transaction adds a revision, its relative path index and any new SHA-256-addressed file bodies. Unchanged files share storage. Consecutive identical snapshots with the same outcome reuse a revision. A later failed check can preserve the draft and leave the previous process running.
 
 Each revision records a wall-clock timestamp and whether the launch succeeded. This is evidence of what the supervisor saw. The file snapshot precedes compilation, and a process can fail after it starts. The document cannot yet prove which bytes the compiler consumed, restore process memory or certify a viable version.

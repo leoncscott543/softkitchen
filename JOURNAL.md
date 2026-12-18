@@ -93,3 +93,9 @@ That changed where we want to start. [Start with the directory](halo/CORE.md), e
 We put [Rams's questions](AGENTS.md#before-every-task) at the start of every agent's work. One thing we could take away was the second index for a file small enough to fit in one block. A late read taught us to ask two different questions. Did we ever miss anything? What’s still missing now? [Measure what the machine actually touches](halo/MEASUREMENTS.md), including what it takes to draw the frame.
 
 Once we opened the kitchen's own build directory, yesterday's work took every last byte. Where would today's first save go? Now the [opening scan leaves room](halo/MEASUREMENTS.md#a-save-during-the-opening-scan) and steps aside to let an edit through.
+
+## 2026-12-18 · What came along for the ride?
+
+I gave an agent a note. Would I expect that note to travel with the project? In a disposable example the note turned up both in Core and in a folder restored from one document. Git would have taken it too.
+
+Keep [agent attachments out of new captures](halo/ARCHITECTURE.md#the-project-document). Leave the old revisions readable. A new rule about what to save today can't take a file out of a copy I handed someone yesterday.

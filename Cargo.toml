@@ -1,6 +1,6 @@
 [package]
 name = "softkitchen-halo"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0 OR MIT"
@@ -11,10 +11,29 @@ publish = false
 name = "halo"
 path = "halo/cli.rs"
 
+[lib]
+name = "halo_core"
+path = "halo/core/lib.rs"
+
+[[bench]]
+name = "pool"
+path = "halo/core/bench.rs"
+harness = false
+
 [dependencies]
 getrandom = "0.3"
 redb = "2.6.3"
+roaring = { version = "0.11.3", default-features = false }
 sha2 = "0.10"
+smallvec = { version = "1.13", features = ["union"] }
+object = { version = "0.37.3", default-features = false, features = ["read", "std"] }
+gimli = { version = "0.32.3", default-features = false, features = ["read", "std"] }
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "fast_fmt"] }
+
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
+crossterm = { version = "0.28.1", default-features = false, features = ["events", "windows"] }
+notify = "8.2"
+unicode-width = { version = "0.2", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,5 +1,6 @@
 //! The portable terminal entry point. The original one-file host lives in main.rs.
 mod document;
+mod inspect;
 mod store;
 mod supervisor;
 
@@ -15,6 +16,8 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
 
   halo                                  Open a project folder or .halo file
   halo [--once] PROJECT [-- ARGS...]    Detect the entry point
+  halo --core [--once] [--build] DIR    Inspect live data without running the product
+       [--query FILTER] [--plain]       Select records or stream plain text
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -25,6 +28,7 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
   halo --version                        Print the version
 
   halo hello-world
+  halo --core --build hello-world
   halo --once . -- --verbose
   halo . --exec cargo test --quiet
 
@@ -37,6 +41,8 @@ Use --once for interactive programs, automation and the child's exit code.";
 struct Options {
     root: Option<PathBuf>,
     once: bool,
+    core: bool,
+    inspect: inspect::Options,
     program: Option<OsString>,
     args: Vec<OsString>,
 }
@@ -53,6 +59,18 @@ impl Options {
                 return Ok(None);
             } else if arg == "--once" {
                 opts.once = true;
+            } else if arg == "--core" {
+                opts.core = true;
+            } else if arg == "--build" {
+                opts.inspect.build = true;
+            } else if arg == "--plain" {
+                opts.inspect.plain = true;
+            } else if arg == "--query" {
+                opts.inspect.filter = raw
+                    .next()
+                    .ok_or("--query needs a filter")?
+                    .into_string()
+                    .map_err(|_| "Expected a UTF-8 filter")?;
             } else if arg == "--exec" || arg == "--" {
                 if arg == "--exec" {
                     opts.program = Some(
@@ -71,6 +89,12 @@ impl Options {
             } else {
                 opts.root = Some(arg.into());
             }
+        }
+        if opts.core && (opts.program.is_some() || !opts.args.is_empty()) {
+            return Err("--core inspects data and does not run commands.".into());
+        }
+        if !opts.core && opts.inspect != inspect::Options::default() {
+            return Err("Use --core with --query, --build or --plain.".into());
         }
         Ok(Some(opts))
     }
@@ -164,6 +188,13 @@ fn run() -> Result<ExitCode, String> {
     let Some(opts) = Options::parse(args.into_iter())? else {
         return Ok(ExitCode::SUCCESS);
     };
+    if opts.core {
+        return inspect::run(
+            opts.root.unwrap_or_else(|| ".".into()),
+            opts.once,
+            opts.inspect,
+        );
+    }
     let record = !opts.once && opts.program.is_none();
     let (root, document) = document::Document::select(&opts.selection()?, record)?;
     env::set_current_dir(&root).map_err(|e| format!("Cannot open {} ({e})", root.display()))?;

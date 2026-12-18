@@ -1,0 +1,7 @@
+# Can I look without running anything?
+
+Run `python -B .agents/skills/verify-halo/scripts/prove.py core` from the repository root. Add `--binary ./Halo.exe` for a trusted download matching the checkout.
+
+The [terminal test](../../../../halo/test_cli.py) gives Core a Python program that would leave a marker if it ran. A file query should list the source and exclude a synthetic `.env.local`. An explicit attempt to run the program in Core mode must fail. Check that there is no marker or project document.
+
+This checks one small directory and one private filename. For the compiler and a live project, use [Halo Core](../../halo-core/SKILL.md) and [the one-bit example](../../../../halo/CORE.md#follow-one-bit).

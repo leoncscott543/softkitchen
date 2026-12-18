@@ -1,0 +1,271 @@
+//! One textual projection for both a pipe and the interactive terminal. Treat
+//! names, source, tools and diagnostics as data, including terminal escapes.
+use super::Feed;
+use halo_core::{Id, Kind, Pool, Query, Record};
+use std::{fmt::Write, sync::atomic::Ordering};
+
+pub(super) const HELP: &[&str] = &[
+    "Filter   kind=file head    type=c    name=main.c    \"two words\"",
+    "         rel=input    from=7    to=8    scope=3    body=1",
+    "         op=mov    after=8 at=24    evidence=derived    series=5",
+    "Kinds    directory file removed gap build action diagnostic",
+    "         ir object image section symbol type field line",
+    "         operation instruction link data series sample",
+];
+
+pub(super) fn clean(text: &str) -> String {
+    let mut out = String::with_capacity(text.len().min(1024));
+    for c in text.chars().take(1024) {
+        // Keep human languages readable. Escape control bytes, line and
+        // paragraph separators, and characters that reorder displayed text.
+        if c.is_control()
+            || matches!(c,
+            '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' |
+            '\u{2066}'..='\u{2069}' | '\u{feff}')
+        {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub(super) fn summary(feed: &Feed, p: &Pool) -> String {
+    let s = p.stats();
+    let gaps = p.count(&Query {
+        kind: Some(Kind::Gap),
+        ..Query::default()
+    });
+    format!(
+        "{} records   {} files   {} B shared   {} gaps   {} unresolved paths   {} excluded   {} lost hints   {} read retries",
+        s.records,
+        s.files,
+        s.unique_bytes,
+        gaps,
+        s.path_gaps,
+        feed.excluded.load(Ordering::Relaxed),
+        feed.lost.load(Ordering::Relaxed),
+        feed.retries.load(Ordering::Relaxed)
+    )
+}
+
+// Mnemonics are interned. Only the visible rows need operand strings.
+pub(super) fn assembly(p: &Pool, row: Record<'_>, address: u64) -> String {
+    use iced_x86::{Decoder, DecoderOptions, FastFormatter};
+    thread_local! { static FORMAT: std::cell::RefCell<FastFormatter> = std::cell::RefCell::new(FastFormatter::new()); }
+    let Some(body) = p.bytes(row.id) else {
+        return clean(row.name);
+    };
+    let mut raw = [0u8; 15];
+    if body.len() > raw.len() {
+        return clean(row.name);
+    }
+    for (dest, b) in raw.iter_mut().zip(body.chunks().flatten()) {
+        *dest = *b;
+    }
+    let bits = if row.ty == "x86_64" { 64 } else { 32 };
+    let insn = Decoder::with_ip(bits, &raw[..body.len()], address, DecoderOptions::NONE).decode();
+    let mut text = String::new();
+    FORMAT.with_borrow_mut(|f| f.format(&insn, &mut text));
+    text
+}
+
+pub(super) fn subject(p: &Pool, row: Record<'_>) -> String {
+    if let Some(link) = row.link {
+        let mut text = format!(
+            "#{} {} #{}  {}",
+            link.from.number(),
+            link.relation.as_str(),
+            link.to.number(),
+            clean(row.name)
+        );
+        if let Some(scope) = link.scope {
+            let _ = write!(text, "  [#{}]", scope.number());
+        }
+        return text;
+    }
+    if let Some((_, value)) = row.sample {
+        return format!("{}  {value:?}", clean(row.name));
+    }
+    if let Some((space, address)) = p.location(row.id) {
+        return format!(
+            "#{}+{address:08x}  {}",
+            space.number(),
+            assembly(p, row, address)
+        );
+    }
+    clean(row.name)
+}
+
+pub(super) fn stream(p: &Pool, id: Id) -> String {
+    let r = p.get(id).unwrap();
+    let mut line = format!(
+        "#{:08}  {:>11} ns  {:<11}  {:<11}  {}",
+        id.number(),
+        r.nanos,
+        r.kind.as_str(),
+        clean(r.ty),
+        subject(p, r)
+    );
+    if let Some(span) = r.range {
+        let _ = write!(line, "  {} B  body={}", span.len, span.body);
+        if r.kind == Kind::Instruction {
+            line.push_str("  ");
+            for b in p.bytes(id).unwrap().chunks().flatten() {
+                let _ = write!(line, " {b:08b}");
+            }
+        }
+    }
+    line
+}
+
+pub(super) fn describe(p: &Pool, id: Id, offset: usize, width: usize) -> Vec<String> {
+    let r = p.get(id).unwrap();
+    let mut lines = vec![
+        format!(
+            "#{}  {} / {}  {}",
+            id.number(),
+            r.kind.as_str(),
+            clean(r.ty),
+            r.evidence.as_str()
+        ),
+        subject(p, r),
+    ];
+    if let Some(b) = p.bytes(id) {
+        let n = b.len();
+        let pos = offset.min(n);
+        lines.push(format!(
+            "body {}  [{}..{})  {} B",
+            r.range.unwrap().body,
+            b.range().start,
+            b.range().end,
+            n
+        ));
+        if let Some(byte) = b.byte(pos) {
+            let preview = b
+                .slice(pos..n.min(pos.saturating_add(width.clamp(1, 256))))
+                .unwrap()
+                .to_vec();
+            lines.push(format!("+{pos:<7}  0x{byte:02x}   {byte:08b}   {byte}"));
+            let mut hex = String::new();
+            for v in preview.iter().take(16) {
+                let _ = write!(hex, "{v:02x} ");
+            }
+            lines.push(hex.trim_end().to_owned());
+            if r.kind == Kind::Instruction {
+                lines.push(
+                    preview
+                        .iter()
+                        .map(|b| format!("{b:08b}"))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+            } else if let Ok(s) = std::str::from_utf8(&preview) {
+                lines.push(clean(s));
+            }
+        }
+    }
+    lines
+}
+
+/// Compare the encodings the reader chose. No assumption of equivalent source or address.
+pub(super) fn compare(p: &Pool, old: Id, new: Id) -> Option<String> {
+    if p.get(old)?.kind != Kind::Instruction || p.get(new)?.kind != Kind::Instruction {
+        return None;
+    }
+    let a = p.bytes(old)?;
+    let b = p.bytes(new)?;
+    if a.len() != b.len() {
+        return Some(format!("Length changed from {} to {} B", a.len(), b.len()));
+    }
+    let mut changes = a
+        .chunks()
+        .flatten()
+        .zip(b.chunks().flatten())
+        .enumerate()
+        .filter(|(_, (x, y))| x != y);
+    let Some((n, (x, y))) = changes.next() else {
+        return Some("Identical instruction bytes".into());
+    };
+    let more = changes.count();
+    let mask = x ^ y;
+    let suffix = if more != 0 {
+        format!("+{more} bytes")
+    } else if mask.count_ones() == 1 {
+        format!("bit {}", mask.trailing_zeros())
+    } else {
+        format!("{} bits", mask.count_ones())
+    };
+    Some(format!(
+        "BYTE {n}   {x:02X} -> {y:02X}    XOR {mask:08b}   {suffix}"
+    ))
+}
+
+/// Resolve a record, an address inside a code range, or an exact path at this cut.
+pub(super) fn resolve(p: &Pool, raw: &str, cut: u32) -> Option<Id> {
+    let text = raw.trim().trim_start_matches('#');
+    if let Some((space, addr)) = text.split_once('+') {
+        if let (Ok(n), Ok(a)) = (
+            space.parse(),
+            u64::from_str_radix(addr.trim_start_matches("0x"), 16),
+        ) {
+            return p.code_at(p.id(n)?, a).filter(|id| id.number() <= cut);
+        }
+    }
+    text.parse()
+        .ok()
+        .and_then(|n| p.id(n))
+        .filter(|id| id.number() <= cut)
+        .or_else(|| p.head_at(raw.trim(), cut))
+}
+
+/// Return one navigable neighbor per claim. A link itself exposes its endpoints.
+pub(super) fn neighbors(p: &Pool, id: Id, at: u32, skip: usize, limit: usize) -> Vec<(Id, String)> {
+    let r = p.get(id).unwrap();
+    let mut out = Vec::new();
+    if let Some(l) = r.link {
+        out.push((l.from, "from".to_string()));
+        out.push((l.to, "to".to_string()));
+        if let Some(s) = l.scope {
+            out.push((s, "scope".to_string()));
+        }
+    }
+    if let Some((s, _)) = r.sample {
+        out.push((s, "series".to_string()));
+    }
+    out.into_iter()
+        .chain(
+            p.outgoing(id)
+                .chain(p.incoming(id))
+                .filter(|edge| edge.number() <= at)
+                .map(|edge| {
+                    let claim = p.get(edge).unwrap();
+                    let l = claim.link.unwrap();
+                    let (dir, target) = if id == l.from {
+                        (">", l.to)
+                    } else {
+                        ("<", l.from)
+                    };
+                    (
+                        target,
+                        format!(
+                            "{dir} {} {} [#{}]",
+                            l.relation.as_str(),
+                            clean(claim.name),
+                            edge.number()
+                        ),
+                    )
+                }),
+        )
+        .skip(skip)
+        .take(limit)
+        .map(|(target, relation)| {
+            let other = p.get(target).unwrap();
+            (
+                target,
+                format!("#{}  {relation}  {}", target.number(), subject(p, other)),
+            )
+        })
+        .collect()
+}

@@ -12,12 +12,16 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode, ExitStatus};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub(super) struct Stage {
+pub(crate) struct Stage {
     revision: u64,
     path: PathBuf,
 }
 
 impl Stage {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     pub fn new(revision: u64) -> Result<Self, String> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -38,7 +42,7 @@ impl Stage {
         Ok(Self { revision, path })
     }
 
-    pub fn plan(self, project: &Project) -> Result<Candidate, String> {
+    pub(super) fn plan(self, project: &Project) -> Result<Candidate, String> {
         let plan = adapters::plan(project, &self.path)?;
         Ok(Candidate { stage: self, plan })
     }

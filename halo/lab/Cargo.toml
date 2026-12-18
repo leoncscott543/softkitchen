@@ -1,0 +1,21 @@
+# Optional experiments. Keep the portable supervisor and pool on their own MSRV.
+[package]
+name = "halo-column-lab"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+halo_core = { package = "softkitchen-halo", path = "../.." }
+bytemuck = "1"
+bytes = "1"
+datafusion = { version = "56.0", default-features = false, features = ["sql"] }
+vortex = { version = "0.97", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+zenoh = { version = "1.10.2", default-features = false, features = ["shared-memory", "unstable", "transport_tcp"] }
+
+[profile.release]
+debug = 0
+opt-level = 2
+codegen-units = 16

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
-pub(super) use platform::listen;
+pub(crate) use platform::listen;
 
 pub(super) fn watch_stdin() {
     // A newline may come from a terminal or a pipe. EOF is normal in headless builds.
@@ -21,11 +21,11 @@ pub(super) fn watch_stdin() {
     });
 }
 
-pub(super) fn stopping() -> bool {
+pub(crate) fn stopping() -> bool {
     STOP.load(Ordering::Relaxed)
 }
 
-pub(super) struct Running {
+pub(crate) struct Running {
     child: Child,
     group: platform::Group,
 }

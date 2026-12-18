@@ -33,7 +33,7 @@ class SkillTest(unittest.TestCase):
         harness = ast.parse((ROOT / "halo/test_cli.py").read_text(encoding="utf-8"))
         suite = next(n for n in harness.body if isinstance(n, ast.ClassDef) and n.name == "TerminalTest")
         methods = {n.name for n in suite.body if isinstance(n, ast.FunctionDef)}
-        self.assertEqual(set(groups), {"launch", "watch", "history"})
+        self.assertEqual(set(groups), {"core", "launch", "watch", "history"})
         for group, cases in groups.items():
             self.assertTrue((skill / "features" / f"{group}.md").is_file())
             self.assertTrue(cases)

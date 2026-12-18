@@ -359,6 +359,10 @@ mod tests {
         let before = snapshot(root).unwrap();
         symlink(root, root.join("loop")).unwrap();
         let _socket = UnixListener::bind(root.join("socket")).unwrap();
+        // APFS rejects ill-formed UTF-8 before the watcher can see the entry.
+        #[cfg(target_os = "macos")]
+        let name = OsStr::from_bytes("src-π".as_bytes());
+        #[cfg(not(target_os = "macos"))]
         let name = OsStr::from_bytes(b"src-\xff");
         fs::write(root.join(name), "text").unwrap();
         assert_eq!(

@@ -85,7 +85,11 @@ jobs:
       - run: rustup target add "$RUST_TARGET"
       - run: cargo test --locked --target "$RUST_TARGET"
       - run: cargo build --locked --release --target "$RUST_TARGET"
-      - run: python -B halo/test_cli.py "$BINARY" -v
+      - if: matrix.runner == 'windows-2025'
+        shell: cmd
+        run: scripts\test-msvc.cmd "%BINARY%"
+      - if: matrix.runner != 'windows-2025'
+        run: python -B halo/test_cli.py "$BINARY" -v
       - run: python scripts/package.py pack "$RUST_TARGET" "$BINARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -96,7 +100,11 @@ jobs:
       - name: Exercise the native launcher from an extracted ZIP
         run: |
           python scripts/package.py bundle artifacts
-          unzip -q artifacts/halo-universal.zip -d "test launch"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -m zipfile -e artifacts/halo-universal.zip "test launch"
+          else
+            unzip -q artifacts/halo-universal.zip -d "test launch"
+          fi
           cd "test launch/halo-universal"
           case "$RUST_TARGET" in
             i686-pc-windows-msvc)
@@ -266,7 +274,11 @@ jobs:
         with:
           name: halo-distribution
           path: publish
-      - run: python -B halo/test_cli.py publish/Halo.exe -v
+      - if: matrix.runner == 'windows-2025'
+        shell: cmd
+        run: scripts\test-msvc.cmd publish\Halo.exe
+      - if: matrix.runner != 'windows-2025'
+        run: python -B halo/test_cli.py publish/Halo.exe -v
 
   required:
     name: Kitchen CI

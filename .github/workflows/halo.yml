@@ -59,6 +59,11 @@ jobs:
       - run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
       - run: python3 halo/test_kernel.py
       - run: cargo test --locked
+      - name: Exercise real compiler recovery without launching the inspected program
+        if: hashFiles('tests/core_cli.rs') != ''
+        run: |
+          cargo test --locked --test core_cli -- --ignored --exact clang_live_header_failure_recovery_and_no_launch | tee core-test.txt
+          grep -F '1 passed' core-test.txt
       - name: Exercise host build tools through Halo
         run: |
           cargo build --locked
@@ -305,6 +310,21 @@ jobs:
       - if: matrix.runner == 'windows-2025'
         shell: cmd
         run: scripts\test-msvc.cmd publish\Halo.exe
+      - name: Capture and restore a synthetic three-revision project
+        if: matrix.runner == 'windows-2025'
+        shell: bash
+        run: |
+          python -B scripts/handoff.py save publish/Halo.exe "$RUNNER_TEMP/handoff"
+          python -B scripts/handoff.py verify publish/Halo.exe "$RUNNER_TEMP/handoff"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.runner == 'windows-2025'
+        with:
+          name: synthetic-handoff
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/handoff/sample.halo
+            ${{ runner.temp }}/handoff/fingerprint
       - if: matrix.runner != 'windows-2025'
         run: python -B halo/test_cli.py publish/Halo.exe -v
       - name: Check that the portable launcher started native Arm64 Halo
@@ -329,9 +349,40 @@ jobs:
           assert (process.value, native.value) == (0, 0xaa64), (process.value, native.value)
           '@
 
+  handoff:
+    name: Restore a Windows document on Linux
+    needs: [packaged, distribution]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: halo-distribution
+          path: publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: synthetic-handoff
+          path: handoff
+      - name: Compare the history and run both working revisions
+        env:
+          DIGEST: ${{ needs.distribution.outputs.sha256 }}
+        run: |
+          echo "$DIGEST  publish/Halo.exe" | sha256sum -c -
+          chmod u+x publish/Halo.exe
+          python3 -B scripts/handoff.py verify publish/Halo.exe handoff
+      - name: Inspect a real build with packaged Core
+        if: hashFiles('halo/core/lib.rs') != ''
+        run: |
+          sh ./publish/Halo.exe --core --once --build --query kind=instruction hello-world > instructions.txt
+          grep -m 1 -E '^#[0-9]+[[:space:]].* instruction +x86_64 ' instructions.txt
+          if grep -F 'Hello World ! 1+ 1 = 2' instructions.txt; then exit 1; fi
+
   required:
     name: Kitchen CI
-    needs: [checks, native, static, android, portability, distribution, packaged]
+    needs: [checks, native, static, android, portability, distribution, packaged, handoff]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

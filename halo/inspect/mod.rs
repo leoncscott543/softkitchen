@@ -29,6 +29,7 @@ use std::{
 pub struct Options {
     pub build: bool,
     pub events: Option<PathBuf>,
+    pub goto: Option<String>,
     pub plain: bool,
     pub filter: String,
 }
@@ -114,6 +115,11 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         && !opts.plain
         && io::stdout().is_terminal()
         && io::stdin().is_terminal();
+    if opts.goto.is_some() && (!interactive || !opts.filter.is_empty()) {
+        return Err(
+            "Use --goto in the interactive explorer. The plain stream accepts line PATH:N.".into(),
+        );
+    }
     process::listen().map_err(|e| e.to_string())?;
     thread::scope(|s| {
         let stop = Signal(&feed.stop, &feed.reader);
@@ -138,7 +144,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         let display = if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
-                screen::run(&feed, &opts.filter, filter)
+                screen::run(&feed, &opts.filter, filter, opts.goto)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             {

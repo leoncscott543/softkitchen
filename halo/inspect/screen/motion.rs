@@ -14,6 +14,8 @@ pub(super) struct Motion {
     last_step: Instant,
     last_frame: Instant,
     focus: Option<Effect>,
+    route: Option<Effect>,
+    pub route_area: Rect,
     changes: Option<Effect>,
     count: u32,
 }
@@ -29,6 +31,8 @@ impl Default for Motion {
             last_step: now,
             last_frame: now,
             focus: None,
+            route: None,
+            route_area: Rect::default(),
             changes: None,
             count: 0,
         }
@@ -39,12 +43,14 @@ impl Motion {
     pub fn toggle(&mut self) {
         self.enabled = !self.enabled;
         self.focus = None;
+        self.route = None;
         self.changes = None;
     }
 
     pub fn active(&self) -> bool {
         self.enabled
             && (self.focus.is_some()
+                || self.route.is_some()
                 || self.changes.is_some()
                 || (self.busy && self.last_step.elapsed() >= Duration::from_millis(90)))
     }
@@ -64,6 +70,7 @@ impl Motion {
                 pane::LIVE,
                 (380, Interpolation::SineOut),
             ));
+            self.route = Some(fx::fade_from_fg(pane::LIVE, (220, Interpolation::SineOut)));
         }
         self.count = state.rows;
     }
@@ -74,6 +81,17 @@ impl Motion {
             return;
         }
         self.last_frame = Instant::now();
+        let direction = match key {
+            Left | Esc | Backspace | BackTab | Char('[') => Direction::RightToLeft,
+            _ => Direction::LeftToRight,
+        };
+        self.route = Some(fx::sweep_in(
+            direction,
+            8,
+            0,
+            pane::FOCUS,
+            (205, Interpolation::SineOut),
+        ));
         self.focus = Some(match key {
             Esc | Backspace | BackTab | Char('-' | '_') => {
                 fx::sweep_in(Direction::RightToLeft, 5, 0, pane::FOCUS, 170)
@@ -101,7 +119,11 @@ impl Motion {
         let now = Instant::now();
         let elapsed = now - self.last_frame;
         self.last_frame = now;
-        for (fx, area) in [(&mut self.focus, active), (&mut self.changes, published)] {
+        for (fx, area) in [
+            (&mut self.focus, active),
+            (&mut self.changes, published),
+            (&mut self.route, self.route_area),
+        ] {
             if let Some(effect) = fx {
                 if !area.is_empty() {
                     effect.process(elapsed, buf, area);

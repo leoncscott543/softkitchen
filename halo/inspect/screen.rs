@@ -8,8 +8,10 @@ use std::{io, ops::Range, sync::atomic::Ordering};
 mod history;
 mod input;
 mod inspector;
+mod menu;
 mod motion;
 mod pane;
+mod prompt;
 mod rows;
 mod terminal;
 #[cfg(test)]
@@ -104,8 +106,10 @@ struct Screen {
     painted: u32,
     pin: Option<Id>,
     touched: bool,
+    goto: Option<String>,
     help: Option<usize>,
-    edit: Option<input::Prompt>,
+    menu: Option<menu::Menu>,
+    edit: Option<prompt::Prompt>,
     error: Option<String>,
     hits: Vec<(Rect, input::Action)>,
     hover: Option<input::Action>,
@@ -265,10 +269,20 @@ impl Screen {
                 source::witnesses(p, doc.id, self.page.line, span, self.painted)
             });
         if !self.page.history {
-            self.page.choice = old
-                .filter(|_| self.touched)
-                .and_then(|w| self.matches.iter().position(|x| *x == w))
-                .unwrap_or(0);
+            // Operation order is chronological within one line. A live
+            // line follows its most recent dispatch. Moving in the flow
+            // holds the exact occurrence even as the file or run changes.
+            let last = self
+                .matches
+                .last()
+                .is_some_and(|w| p.get(w.target).unwrap().ty == "execution");
+            self.page.choice = if self.held.is_none() && last {
+                self.matches.len() - 1
+            } else {
+                old.filter(|_| self.touched)
+                    .and_then(|w| self.matches.iter().position(|x| *x == w))
+                    .unwrap_or(0)
+            };
         }
         self.mapped = Some(key);
     }
@@ -343,6 +357,8 @@ impl Status {
     }
 }
 
-pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
-    terminal::run(feed, Screen::new(filter, query))
+pub(super) fn run(feed: &Feed, filter: &str, query: Query, goto: Option<String>) -> io::Result<()> {
+    let mut screen = Screen::new(filter, query);
+    screen.goto = goto;
+    terminal::run(feed, screen)
 }

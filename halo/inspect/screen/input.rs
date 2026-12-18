@@ -10,6 +10,7 @@ pub(super) enum Divider {
     Tree,
     Inspect,
     Source,
+    Scroll(Pane),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,54 +19,18 @@ pub(super) enum Action {
     Focus(Pane),
     Key(KeyCode),
     ToggleTree(usize),
+    Scroll(Pane, usize),
     Bit(usize, usize),
     Query(&'static str),
     Find,
+    Choose(usize),
     Open(Id),
     Follow(usize),
     Back(usize),
     Resize(Divider),
 }
 
-#[derive(Default)]
-pub(super) struct Prompt {
-    pub text: String,
-    pub path: bool,
-    pub selected: usize,
-    pub suggestions: Vec<Id>,
-}
-
-impl Prompt {
-    fn search(&mut self, p: &Pool, cut: u32) {
-        self.suggestions.clear();
-        self.selected = 0;
-        if !self.path {
-            return;
-        }
-        let name = self
-            .text
-            .rsplit_once(':')
-            .filter(|(_, line)| line.chars().all(|c| c.is_ascii_digit()))
-            .map_or(self.text.as_str(), |(path, _)| path);
-        let query = Query {
-            kind: Some(Kind::File),
-            head: true,
-            contains: Some(name.to_owned()),
-            at: Some(cut),
-            ..Query::default()
-        };
-        self.suggestions.extend(p.select(&query).take(8));
-        if let Some(index) = self
-            .suggestions
-            .iter()
-            .position(|&id| p.get(id).unwrap().name == name)
-        {
-            self.suggestions.swap(0, index);
-        }
-    }
-}
-
-fn moved(i: usize, delta: isize, len: usize) -> usize {
+pub(super) fn moved(i: usize, delta: isize, len: usize) -> usize {
     i.saturating_add_signed(delta).min(len.saturating_sub(1))
 }
 
@@ -119,6 +84,7 @@ impl Screen {
         self.page.inspecting = false;
         self.page.position = 0;
         self.page.choice = 0;
+        self.mapped = None;
         self.page.card = Card::default();
         if self.page.stream {
             self.page.focus = Pane::Stream;
@@ -229,89 +195,6 @@ impl Screen {
             };
             self.trail.clear();
         }
-        Ok(())
-    }
-
-    fn prompt(&mut self, p: &Pool, key: KeyEvent) {
-        use KeyCode::*;
-        let mut prompt = self.edit.take().unwrap();
-        match key.code {
-            Esc => return,
-            Enter => {
-                let result = if prompt.path {
-                    self.jump(p, &prompt)
-                } else {
-                    self.submit(p, prompt.text.clone())
-                };
-                match result {
-                    Ok(()) => return,
-                    Err(e) => self.error = Some(e),
-                }
-            }
-            Up | Down | Tab => {
-                prompt.selected = moved(
-                    prompt.selected,
-                    if key.code == Up { -1 } else { 1 },
-                    prompt.suggestions.len(),
-                );
-            }
-            _ => {
-                match key.code {
-                    Backspace => {
-                        prompt.text.pop();
-                    }
-                    Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        prompt.text.clear()
-                    }
-                    Char(c) if !c.is_control() && prompt.text.len() < 512 => prompt.text.push(c),
-                    _ => {}
-                }
-                prompt.search(p, self.painted);
-            }
-        }
-        self.edit = Some(prompt);
-    }
-
-    fn jump(&mut self, p: &Pool, prompt: &Prompt) -> Result<(), String> {
-        let (path, index) = match prompt.text.rsplit_once(':') {
-            Some((name, n)) if n.chars().all(|c| c.is_ascii_digit()) => (
-                name,
-                Some(
-                    n.parse::<usize>()
-                        .ok()
-                        .and_then(|n| n.checked_sub(1))
-                        .ok_or("line numbers start at 1")?,
-                ),
-            ),
-            _ => (prompt.text.as_str(), None),
-        };
-        let exact = p
-            .head_at(path, self.painted)
-            .filter(|&id| p.get(id).unwrap().kind == Kind::File);
-        let file = exact
-            .filter(|_| prompt.selected == 0)
-            .or_else(|| prompt.suggestions.get(prompt.selected).copied())
-            .ok_or("no matching file here")?;
-        if let Some(n) = index {
-            if source::Lines::new(p.bytes(file).unwrap())
-                .range(n)
-                .is_none()
-            {
-                return Err("line outside this file".into());
-            }
-        }
-        let path = p.get(file).unwrap().name;
-        if !self.tree.reveal(path) {
-            return Err("file unavailable at this position".into());
-        }
-        self.page = Page {
-            focus: Pane::Source,
-            ..Page::default()
-        };
-        self.trail.clear();
-        self.source(p);
-        self.page.line = index.unwrap_or(0);
-        self.explorer = None;
         Ok(())
     }
 
@@ -511,6 +394,9 @@ impl Screen {
         }
         self.touched = true;
         self.error = None;
+        if self.menu.is_some() {
+            return self.menu_input(p, key);
+        }
         if self.edit.is_some() {
             self.prompt(p, key);
             return true;
@@ -518,12 +404,11 @@ impl Screen {
         if let Some(scroll) = &mut self.help {
             match key.code {
                 Down | PageDown => {
-                    *scroll = (*scroll + if key.code == Down { 1 } else { 5 })
-                        .min(pane::HELP.len() + view::HELP.len())
+                    *scroll = scroll.saturating_add(if key.code == Down { 1 } else { 5 });
                 }
                 Up | PageUp => *scroll = scroll.saturating_sub(if key.code == Up { 1 } else { 5 }),
                 Home => *scroll = 0,
-                End => *scroll = pane::HELP.len() + view::HELP.len(),
+                End => *scroll = usize::MAX,
                 _ => self.help = None,
             }
             return true;
@@ -536,6 +421,8 @@ impl Screen {
             .map_or(5, |(_, r)| r.height.saturating_sub(2).max(1)) as isize;
         match key.code {
             Char('q') => return false,
+            Char(':') | F(2) => self.menu = Some(menu::Menu::default()),
+            Char('k') if ctrl => self.menu = Some(menu::Menu::default()),
             Char('?') | F(1) => self.help = Some(0),
             Char('m') => self.motion.toggle(),
             Char('0') => self.sizes = pane::Sizes::default(),
@@ -560,14 +447,27 @@ impl Screen {
                 }
             }
             Char('p') if ctrl => {
-                let mut edit = Prompt {
-                    path: true,
-                    ..Prompt::default()
-                };
-                edit.search(p, self.painted);
-                self.edit = Some(edit);
+                self.edit = Some(prompt::Prompt::start(String::new(), true, p, self.painted))
             }
-            Char('/') => self.edit = Some(Prompt::default()),
+            Char('g') if ctrl && !self.page.stream => {
+                if let Some(doc) = &self.document {
+                    self.edit = Some(prompt::Prompt::start(
+                        format!("{}:", p.get(doc.id).unwrap().name),
+                        true,
+                        p,
+                        self.painted,
+                    ));
+                }
+            }
+            Char('l') if ctrl => {
+                self.edit = Some(prompt::Prompt::start(
+                    self.page.filter.clone(),
+                    false,
+                    p,
+                    self.painted,
+                ))
+            }
+            Char('/') => self.edit = Some(prompt::Prompt::default()),
             Char(' ') if self.held.is_none() && self.page.query.at.is_none() => self.hold(),
             Char(' ') | End => self.resume(),
             Char('p') => {
@@ -738,6 +638,18 @@ impl Screen {
             return true;
         }
         let key = |s: &mut Screen, code| s.input(p, KeyEvent::new(code, KeyModifiers::NONE));
+        if self.menu.is_some() {
+            return match event.kind {
+                ScrollUp => key(self, KeyCode::Up),
+                ScrollDown => key(self, KeyCode::Down),
+                Down(MouseButton::Left) => match hit {
+                    Some(Action::Choose(i)) => self.choose(p, i),
+                    _ => key(self, KeyCode::Esc),
+                },
+                Down(_) => key(self, KeyCode::Esc),
+                _ => true,
+            };
+        }
         if self.edit.is_some() || self.help.is_some() {
             return match event.kind {
                 ScrollUp => key(self, KeyCode::Up),
@@ -754,6 +666,7 @@ impl Screen {
                                 .map_or(String::new(), |(_, n)| format!(":{n}"));
                             prompt.text = format!("{}{suffix}", p.get(id).unwrap().name);
                             prompt.selected = 0;
+                            prompt.caret = prompt.text.len();
                         }
                     }
                     key(self, KeyCode::Enter)
@@ -770,6 +683,10 @@ impl Screen {
             Down(MouseButton::Left) => match hit {
                 Some(Action::Key(k)) => return key(self, k),
                 Some(Action::Select(pane, i)) => self.select(p, pane, i),
+                Some(Action::Scroll(pane, i)) => {
+                    self.select(p, pane, i);
+                    self.drag = Some(Divider::Scroll(pane));
+                }
                 Some(Action::ToggleTree(i)) => {
                     self.focus(Pane::Tree);
                     self.tree.select(i);
@@ -787,6 +704,7 @@ impl Screen {
                     return self.input(p, KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
                 }
                 Some(Action::Open(id)) => self.open(id, 0),
+                Some(Action::Choose(_)) => {}
                 Some(Action::Follow(i)) => {
                     if let Some(h) = self
                         .page
@@ -805,6 +723,19 @@ impl Screen {
                 None => {}
             },
             Drag(MouseButton::Left) => match self.drag {
+                Some(Divider::Scroll(pane)) => {
+                    let near = self
+                        .hits
+                        .iter()
+                        .filter_map(|(r, action)| match *action {
+                            Action::Scroll(k, i) if k == pane => Some((r.y.abs_diff(y), i)),
+                            _ => None,
+                        })
+                        .min();
+                    if let Some((_, i)) = near {
+                        self.select(p, pane, i);
+                    }
+                }
                 Some(Divider::Tree) => self.sizes.tree = Some(x),
                 Some(Divider::Source) => self.sizes.source = Some(y),
                 Some(Divider::Inspect) => {

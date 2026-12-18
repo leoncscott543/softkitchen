@@ -75,11 +75,13 @@ pub(super) fn tail(s: &str, width: u16) -> String {
 
 pub(super) const HELP: &[&str] = &[
     "Explore",
+    "  :   Ctrl K   F2    Search actions and open record counts",
     "  Tab / Shift Tab     Move between panes",
     "  1  2  3  4  5      Tree   source   flow   bytes   links",
     "  ↑ ↓   PgUp PgDn    Move one row or a page    Home first",
     "  ← →   Enter        Fold / open      Esc or right click back",
     "  + −   * _          Zoom one level   expand all / collapse",
+    "  Ctrl G   Ctrl L    Jump to line   edit the current query",
     "  Ctrl P             Find file or jump to path:line",
     "  o   v              File history    cycle All / Code / Runs / Data",
     "  s   /              Swap tree and stream    query or jump",
@@ -172,8 +174,8 @@ impl Screen {
         } else {
             " HALO  "
         };
-        let mut x = put(buf, r, start, bold(TEXT));
-        let held = self.held.is_some() || self.painted < s.rows;
+        let mut x = self.button(buf, r, start, bold(TEXT), Action::Key(Char(':')));
+        let held = self.held.is_some() || self.page.query.at.is_some();
         let tone = if held { WARN } else { LIVE };
         let mode = if held { "■ HOLD" } else { "● LIVE" };
         x += self.button(buf, rest(r, x), mode, bold(tone), Action::Key(Char(' '))) + 2;
@@ -185,22 +187,16 @@ impl Screen {
                 WARN,
             );
         }
-        if !held || w > 84 {
-            self.motion.spinner(buf, part(r, x, 2), LIVE.into());
-            let state = if s.state == "failure" { FAIL } else { QUIET };
-            self.button(
-                buf,
-                rest(r, x + 2),
-                &s.state,
-                state,
-                Action::Query("kind=diagnostic"),
-            );
-        }
         let numbers = if w >= 96 {
             format!(
-                "{:>8} rows   {:>6} files  {:>7} KiB  ",
+                "{:>8} rows   {:>6} {:<5}  {:>7} KiB  ",
                 s.rows,
                 p.stats().files,
+                if p.stats().files == 1 {
+                    "file"
+                } else {
+                    "files"
+                },
                 p.stats().unique_bytes.div_ceil(1024)
             )
         } else if w >= 64 {
@@ -209,6 +205,37 @@ impl Screen {
             String::new()
         };
         let published = rest(r, w.saturating_sub(numbers.len() as u16));
+        if published.x > x + 3 {
+            let info = part(r, x, published.x - x - 1);
+            self.motion.spinner(buf, part(info, 0, 2), LIVE.into());
+            let (tone, filter) = match s.state.as_str() {
+                "failure" => (FAIL, "kind=diagnostic"),
+                "success" | "building" => (QUIET, "kind=build"),
+                _ => (QUIET, "kind=file head"),
+            };
+            let n = self.button(buf, rest(info, 2), &s.state, tone, Action::Query(filter));
+            let more = rest(info, 4 + n);
+            if more.width >= 10 {
+                let count = |ty: &str| {
+                    p.count(&Query {
+                        ty: Some(ty.into()),
+                        ..Query::default()
+                    })
+                };
+                if count("run") > 0 {
+                    let end = count("trace-end") > 0;
+                    let (suffix, ink) = if count("events") > 0 {
+                        ("gap", WARN)
+                    } else if end {
+                        ("end", QUIET)
+                    } else {
+                        ("open", LIVE)
+                    };
+                    let label = format!("VM {:>5}  {suffix}", count("execution"));
+                    self.button(buf, more, &label, ink, Action::Query("type=execution"));
+                }
+            }
+        }
         if !numbers.is_empty() {
             put(buf, published, numbers, QUIET);
             self.bind(part(published, 0, 13), Action::Query(""));
@@ -313,7 +340,11 @@ impl Screen {
                 Action::Find
             },
         );
-        self.route(buf, p, rest(r, used));
+        let connection = rest(r, used);
+        if self.menu.is_none() && self.help.is_none() {
+            self.motion.route_area = connection;
+        }
+        self.route(buf, p, connection);
         published
     }
 
@@ -387,12 +418,18 @@ impl Screen {
     fn footer(&mut self, buf: &mut Buffer) {
         let a = buf.area;
         let r = row(a, a.height - 1);
-        if let Some(e) = &self.error {
+        if self.menu.is_some() {
+            self.button(
+                buf,
+                r,
+                " ↑ ↓ move   Enter open   Esc close",
+                FOCUS,
+                Action::Key(KeyCode::Esc),
+            );
+        } else if let Some(e) = &self.error {
             put(buf, r, format!(" ! {}    Esc back", view::clean(e)), FAIL);
         } else if let Some(prompt) = &self.edit {
-            let prefix = if prompt.path { " File  " } else { " / " };
-            let text = format!("{prefix}{}▏", view::clean(&prompt.text));
-            put(buf, r, tail(&text, r.width), FOCUS);
+            put(buf, r, prompt.display(r.width), FOCUS);
         } else if self.help.is_some() {
             put(buf, r, " ↑ ↓ scroll    Esc close", FOCUS);
         } else {
@@ -418,6 +455,7 @@ impl Screen {
                     KeyCode::Enter,
                 ),
                 context,
+                (":", "actions", Char(':')),
                 ("f", "fields", Char('f')),
                 (
                     "Space",
@@ -594,6 +632,7 @@ impl Screen {
     pub(super) fn paint(&mut self, buf: &mut Buffer, p: &Pool, state: &Status) {
         self.hits.clear();
         self.panels.clear();
+        self.motion.route_area = Rect::default();
         let a = buf.area;
         self.sizes.width = a.width;
         let (w, h) = (a.width, a.height);
@@ -609,10 +648,9 @@ impl Screen {
             put(buf, row(a, y), &rule, RULE);
         }
         let body = Rect::new(0, 3, w, h - 5);
-        if let Some(scroll) = self.help {
-            let scroll = scroll
-                .min((HELP.len() + view::HELP.len() + 1).saturating_sub(body.height as usize));
-            self.help = Some(scroll);
+        if self.menu.is_some() {
+            self.actions(buf, p, body);
+        } else if let Some(scroll) = self.help {
             let values = format!(
                 "  {} paths missing    {} excluded    {} lost hints    {} retries",
                 p.stats().path_gaps,
@@ -620,12 +658,36 @@ impl Screen {
                 state.lost,
                 state.retries
             );
-            let items = HELP
+            let lines = HELP
                 .iter()
                 .chain(view::HELP)
                 .map(|s| s.to_string())
                 .chain([values]);
-            for (i, line) in items.skip(scroll).take(body.height as usize).enumerate() {
+            let mut items = Vec::new();
+            for line in lines {
+                if line.width() + 2 <= w as usize {
+                    items.push(line);
+                    continue;
+                }
+                let mut current = "  ".to_owned();
+                for word in line.split_whitespace() {
+                    if current.width() + word.width() + 2 > w as usize {
+                        items.push(current);
+                        current = "    ".to_owned();
+                    }
+                    current.push_str(word);
+                    current.push(' ');
+                }
+                items.push(current);
+            }
+            let scroll = scroll.min(items.len().saturating_sub(body.height as usize));
+            self.help = Some(scroll);
+            for (i, line) in items
+                .iter()
+                .skip(scroll)
+                .take(body.height as usize)
+                .enumerate()
+            {
                 let ink = if line.starts_with(' ') {
                     Style::default().fg(TEXT)
                 } else {
@@ -639,9 +701,16 @@ impl Screen {
         self.footer(buf);
         if let Some(edit) = &self.edit {
             let n = (edit.suggestions.len() as u16).min(body.height);
-            for (i, &id) in edit.suggestions.iter().take(n as usize).enumerate() {
+            let top = (edit.selected + 1).saturating_sub(n as usize);
+            for (i, &id) in edit
+                .suggestions
+                .iter()
+                .skip(top)
+                .take(n as usize)
+                .enumerate()
+            {
                 let r = row(a, h - 2 - n + i as u16);
-                let style = if i == edit.selected {
+                let style = if top + i == edit.selected {
                     bold(FOCUS).bg(SELECT)
                 } else {
                     Style::default().fg(TEXT).bg(BASE)
@@ -649,8 +718,8 @@ impl Screen {
                 put(buf, r, " ".repeat(w as usize), style);
                 let text = format!(
                     " {} {}",
-                    if i == edit.selected { "›" } else { " " },
-                    view::clean(p.get(id).unwrap().name)
+                    if top + i == edit.selected { "›" } else { " " },
+                    tail(&view::clean(p.get(id).unwrap().name), w - 3)
                 );
                 put(buf, r, text, style);
                 self.hits.push((r, Action::Open(id)));
@@ -671,7 +740,16 @@ impl Screen {
             .panels
             .iter()
             .find(|(k, _)| *k == self.page.focus)
-            .map_or(Rect::default(), |(_, r)| row(*r, 0));
+            .map_or_else(
+                || {
+                    if self.menu.is_some() {
+                        row(body, 0)
+                    } else {
+                        Rect::default()
+                    }
+                },
+                |(_, r)| row(*r, 0),
+            );
         self.motion.finish(buf, active, published);
     }
 }

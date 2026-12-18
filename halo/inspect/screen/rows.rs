@@ -92,7 +92,7 @@ impl Screen {
                     );
                     self.hits.push((
                         track,
-                        Action::Select(pane, i * (total - 1) / n.saturating_sub(1).max(1)),
+                        Action::Scroll(pane, i * (total - 1) / n.saturating_sub(1).max(1)),
                     ));
                 }
             }
@@ -377,7 +377,7 @@ impl Screen {
         self.title(buf, a, Pane::Flow, &title, &format!("{n}"));
         if history {
             self.bind(row(a, 0), Action::Key(Char('v')));
-        } else if a.width >= 32 {
+        } else if a.width as usize > title.width() + n.to_string().len() + 16 {
             self.button(
                 buf,
                 part(row(a, 0), a.width - 13, 8),
@@ -443,21 +443,39 @@ impl Screen {
             if kind == "VM" {
                 if let Some((datum, arrow)) = transfer(p, id, self.painted) {
                     let name = view::clean(p.get(datum).unwrap().name);
-                    let op = text
-                        .split_whitespace()
-                        .take(2)
-                        .collect::<Vec<_>>()
-                        .join(" ");
+                    let op = text.splitn(3, ' ').take(2).collect::<Vec<_>>().join(" ");
+                    let value = if op.width() + name.width() + 3 <= r.width as usize {
+                        name.as_str()
+                    } else {
+                        name.rsplit_once(" = ").map_or(name.as_str(), |(_, v)| v)
+                    };
+                    let op = if op.width() + 3 + value.width() > r.width as usize {
+                        op.split_once(' ')
+                            .map_or(op.as_str(), |(_, mnemonic)| mnemonic)
+                    } else {
+                        op.as_str()
+                    };
                     let start = op.width() as u16 + 1;
-                    text = format!("{op} {arrow} {name}");
-                    self.bind(part(r, start, 2 + name.width() as u16), Action::Open(datum));
+                    let slot = r.width.saturating_sub(start + 2);
+                    let shown = if value.width() > slot as usize {
+                        "…"
+                    } else {
+                        value
+                    };
+                    text = format!("{op} {arrow} {shown}");
+                    self.bind(
+                        part(r, start, 2 + shown.width() as u16),
+                        Action::Open(datum),
+                    );
                 }
             }
             if let Some(file) = file.filter(|f| *f != id && self.document.is_none()) {
                 let name = p.get(file).unwrap().name.rsplit('/').next().unwrap();
                 text = format!("{text}   {}", view::clean(name));
             }
-            if r.width > size + 11 {
+            if r.width > size + 11
+                && (kind != "VM" || r.width as usize >= text.width() + size as usize)
+            {
                 self.button(
                     buf,
                     rest(r, r.width - size),

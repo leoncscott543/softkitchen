@@ -31,7 +31,7 @@ gimli = { version = "0.32.3", default-features = false, features = ["read", "std
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "fast_fmt"] }
 
 [target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
-crossterm = { version = "0.28.1", default-features = false, features = ["events", "event-stream", "windows"] }
+crossterm = { version = "0.28.1", default-features = false, features = ["events", "event-stream", "bracketed-paste", "windows"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 notify = "8.2"
 ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }

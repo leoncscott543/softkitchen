@@ -3,7 +3,10 @@
 use super::*;
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream},
+    event::{
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, EventStream,
+    },
     execute,
     style::ResetColor,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
@@ -18,6 +21,7 @@ impl Drop for Restore {
     fn drop(&mut self) {
         let _ = execute!(
             io::stdout(),
+            DisableBracketedPaste,
             DisableMouseCapture,
             ResetColor,
             Show,
@@ -34,7 +38,12 @@ pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
     terminal::enable_raw_mode()?;
     let _restore = Restore;
     let mut out = io::BufWriter::new(io::stdout());
-    execute!(out, EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(
+        out,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    )?;
     out.flush()?;
     let mut term = Terminal::new(CrosstermBackend::new(out))?;
     term.clear()?;
@@ -54,6 +63,9 @@ pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
                 term.draw(|frame| {
                     let p = feed.pool.read().unwrap();
                     screen.sync(&p);
+                    if state.state != "scanning" {
+                        screen.land(&p);
+                    }
                     screen.paint(frame.buffer_mut(), &p, &state);
                 })?;
                 previous = Some(state);
@@ -64,6 +76,7 @@ pub(super) fn run(feed: &Feed, mut screen: Screen) -> io::Result<()> {
                     let Some(event)=next.transpose()? else{break};
                     dirty=true;
                     match event {
+                        Event::Paste(text)=>screen.paste(&feed.pool.read().unwrap(),&text),
                         Event::Key(key)=>{
                             if !screen.input(&feed.pool.read().unwrap(),key) {break}
                         }

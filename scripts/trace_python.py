@@ -100,9 +100,48 @@ def record(root, log):
     finish("ok" if sys.gettrace() is trace and count and not pending else "interrupted")
 
 
+def demo():
+    """Start the bundled example and its reader, then discard the private log."""
+    import subprocess
+    import tempfile
+    import time
+
+    root = Path(__file__).resolve().parents[1]
+    project = root / "halo" / "fixtures" / "counter"
+    target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+    binary = "halo.exe" if os.name == "nt" else "halo"
+    halo = target / "release" / binary
+    if not halo.is_file():
+        sys.exit("Build the reader first with cargo build --locked --release --bin halo")
+    if not sys.stdout.isatty() or not sys.stdin.isatty():
+        sys.exit("Use --demo in a terminal")
+    with tempfile.TemporaryDirectory(prefix="halo-counter-") as folder:
+        log = Path(folder) / "events"
+        with subprocess.Popen(
+            [sys.executable, "-B", Path(__file__).resolve(), project / "main.py", log],
+            cwd=project,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        ) as child:
+            try:
+                deadline = time.monotonic() + 5
+                while not log.exists():
+                    if child.poll() is not None or time.monotonic() > deadline:
+                        sys.exit("The sample did not start recording")
+                    time.sleep(0.01)
+                result = subprocess.run(
+                    [halo, "--core", "--events", log, "--goto", "main.py:5", project]
+                )
+                return result.returncode or child.poll() or 0
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--demo"]:
+        sys.exit(demo())
     if len(sys.argv) != 3 or sys.implementation.name != "cpython" or sys.version_info < (3, 11):
-        sys.exit("Use CPython 3.11+ with trace_python.py TRUSTED_SCRIPT NEW_PRIVATE_LOG")
+        sys.exit("Use CPython 3.11+ with trace_python.py TRUSTED_SCRIPT NEW_PRIVATE_LOG or --demo")
     source, path = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
     if not source.is_file() or source.parent in path.resolve().parents:
         sys.exit("Choose a script and a new log outside its directory")

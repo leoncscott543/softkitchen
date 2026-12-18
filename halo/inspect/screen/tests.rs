@@ -515,3 +515,161 @@ fn frame_budget() {
         }
     }
 }
+
+#[test]
+fn action_counts_select_the_held_prefix_and_resume_the_filter() {
+    let mut p = Pool::new().unwrap();
+    let (old, _) = build(&mut p, 2);
+    let mut s = screen(&p, "");
+    key(&mut s, &p, Char(' '));
+    let (new, _) = build(&mut p, 10);
+    for k in ":decoded".chars() {
+        key(&mut s, &p, Char(k));
+    }
+    let buf = text(&draw(&mut s, &p, 94, 28));
+    assert!(
+        buf.lines()
+            .any(|l| l.contains("kind=instruction") && l.trim_end().ends_with('1')),
+        "{buf}"
+    );
+    key(&mut s, &p, Enter);
+    assert_eq!((s.page.stream, s.page.card.id), (true, Some(old)));
+    key(&mut s, &p, End);
+    assert_eq!(s.page.card.id, Some(new));
+    key(&mut s, &p, Esc);
+    key(&mut s, &p, Char(':'));
+    for c in "input".chars() {
+        key(&mut s, &p, Char(c));
+    }
+    draw(&mut s, &p, 26, 7);
+    let choose = s
+        .hits
+        .iter()
+        .find_map(|&(_, a)| matches!(a, input::Action::Choose(_)).then_some(a))
+        .unwrap();
+    pointer(&mut s, &p, choose, MouseEventKind::Down(MouseButton::Left));
+    assert_eq!(s.page.filter, "rel=input");
+}
+
+#[test]
+fn follow_the_current_line_then_inspect_one_event_and_its_value() {
+    let mut p = Pool::new().unwrap();
+    let file = p.put("main.py", "utf8", b"x = 1\n").unwrap();
+    let line = p
+        .span(file, 0..6, Kind::Line, "main.py:1", "source")
+        .unwrap();
+    let run = p
+        .add(
+            Kind::Operation,
+            "private log",
+            "run",
+            None,
+            Evidence::Declared,
+        )
+        .unwrap();
+    let emit = |p: &mut Pool, i: i64| {
+        let op = p
+            .add(
+                Kind::Operation,
+                &format!("{i} STORE_FAST f+4 L1"),
+                "execution",
+                Some(&[0x7d, 0]),
+                Evidence::Observed,
+            )
+            .unwrap();
+        p.connect(
+            op,
+            Relation::Corresponds,
+            line,
+            "cpython",
+            Some(run),
+            Evidence::Derived,
+        )
+        .unwrap();
+        let data = p
+            .add(
+                Kind::Data,
+                &format!("x = {i}"),
+                "i64le",
+                Some(&i.to_le_bytes()),
+                Evidence::Derived,
+            )
+            .unwrap();
+        p.connect(
+            op,
+            Relation::Output,
+            data,
+            "x",
+            Some(run),
+            Evidence::Observed,
+        )
+        .unwrap();
+        (op, data)
+    };
+    emit(&mut p, 1);
+    let mut s = screen(&p, "");
+    let (two, data) = emit(&mut p, 2);
+    let frame = text(&draw(&mut s, &p, 125, 28));
+    assert!(
+        frame.contains("→ x = 2") && frame.contains("VM     2  open"),
+        "{frame}"
+    );
+    assert_eq!(s.page.card.id, Some(two));
+    key(&mut s, &p, Char('d'));
+    let (three, _) = emit(&mut p, 3);
+    assert!(text(&draw(&mut s, &p, 125, 28)).contains("VM     3  open"));
+    assert_eq!(s.page.card.id, Some(data));
+    key(&mut s, &p, Char('g'));
+    assert_eq!(s.page.card.id, Some(two));
+    assert_eq!(s.page.exact, Some(file));
+    key(&mut s, &p, End);
+    assert_eq!(s.page.card.id, Some(three));
+}
+
+#[test]
+fn launch_on_line_edit_unicode_and_drag_scrollbar() {
+    let mut p = Pool::new().unwrap();
+    let path = "src/世界.rs";
+    let body = (1..=100)
+        .map(|i| format!("// line {i}\n"))
+        .collect::<String>();
+    p.put(path, "rust", body.as_bytes()).unwrap();
+    let mut s = screen(&p, "");
+    s.goto = Some(format!("{path}:7"));
+    s.land(&p);
+    assert_eq!((s.path(), s.page.line), (path, 6));
+    draw(&mut s, &p, 120, 33);
+    pointer(
+        &mut s,
+        &p,
+        input::Action::Scroll(Pane::Source, 0),
+        MouseEventKind::Down(MouseButton::Left),
+    );
+    s.mouse(
+        &p,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 0,
+            row: 32,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    s.sync(&p);
+    assert_eq!(s.page.line, 99);
+    assert!(s.input(&p, KeyEvent::new(Char('g'), KeyModifiers::CONTROL)));
+    s.paste(&p, "2\r\n");
+    assert!(s.edit.is_some());
+    key(&mut s, &p, Enter);
+    assert_eq!(s.page.line, 1);
+    key(&mut s, &p, Char('/'));
+    s.paste(&p, "name=src/世文.rs\n");
+    for k in [Left, Left, Left, Backspace, Char('界'), End, Enter] {
+        key(&mut s, &p, k);
+    }
+    assert_eq!(s.page.card.id, p.head(path));
+    assert!(s.input(&p, KeyEvent::new(Char('l'), KeyModifiers::CONTROL)));
+    assert_eq!(s.edit.as_ref().unwrap().text, "name=src/世界.rs");
+    key(&mut s, &p, Esc);
+    s.paste(&p, "q");
+    assert!(s.edit.is_none());
+}

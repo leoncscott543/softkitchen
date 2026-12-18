@@ -1,0 +1,4 @@
+[submodule "third_party/open-factory"]
+	path = third_party/open-factory
+	url = https://github.com/itsmekeyan/open-factory.git
+	shallow = true

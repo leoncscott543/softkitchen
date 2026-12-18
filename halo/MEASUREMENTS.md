@@ -46,6 +46,14 @@ The static Linux x86-64 build with musl exposed queue pressure on the same 10,00
 
 We chose the last configuration. The producer has room to run while the reader sorts a smaller set. This spends more memory on the queue to reduce stalls during a burst. A one-shot listing reserves no channel slots. Larger bursts can still overflow. The loss counter and reconciliation remain necessary.
 
+### A save during the opening scan
+
+A folder full of build products could take the entire byte budget before the next save. On Windows we opened this checkout including generated files, with roughly 97,000 observations in a single pass. One passive `--once` run took 197.2 s. After reusing directory metadata and checking the remaining budget before opening each file, a second took 2.6 s. The tree and the filesystem cache changed between runs. The first run captured 2,060 files and the second 1,924. The new length check can defer a duplicate before finding out it would fit.
+
+For the live check, place a six-byte marker in an already visible directory. Start `halo --core --plain --query "name=target/marker.txt" .` with the marker at that path. Wait for `stats` to show the initial 448 MiB allowance in use and more than 10,000 unresolved paths, then replace the marker with 18 bytes. Time the write through receipt of its row in the pipe. Ask for `show target/marker.txt` and check the new contents before quitting. Use only a disposable marker.
+
+Draining notifications between entries let five successive saves reach the pipe in **11.1, 9.7, 7.6, 2.9 and 6.1 ms** in five separate sessions. The opening scan was still running. The worker checks for queued edits about every 8 ms between entries. A long read, enumeration, a delayed notification or a busy reader can take longer. The [small-budget tests](inspect/worktree.rs) exercise admission and recovery without requiring a large directory.
+
 ## What fits in a nanosecond budget?
 
 The [pool benchmark](core/bench.rs) runs in one thread on Windows. It uses 1,048,576 values in a single series, then 100,000 synthetic two-byte instructions in a fresh pool. Each column below gives the median of five runs. A window times several operations together and divides by the number of operations. The percentiles describe **window averages**. A single operation can take longer.

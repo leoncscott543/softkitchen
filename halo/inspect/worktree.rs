@@ -10,7 +10,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         atomic::Ordering,
-        mpsc::{SyncSender, TrySendError},
+        mpsc::{Receiver, SyncSender, TrySendError},
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -21,6 +21,8 @@ const SETTLE: Duration = Duration::from_millis(25);
 // needs sorting and coalescing before we return to the queue.
 const HINT_CAPACITY: usize = 16_384;
 const HINT_BATCH: usize = 1_024;
+// A directory walk can take seconds. Let queued edits through between reads.
+const YIELD_TO_EDITS: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
@@ -119,16 +121,58 @@ fn read_file(path: &Path, before: Stamp) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+// Retain one path per entry between reconciliation passes. A deferred
+// baseline member must not claim the edit reserve during a blanket rescan.
+struct Seen {
+    stamp: Stamp,
+    pass: u64,
+    deferred: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Visit {
+    Baseline,
+    Scan,
+    Recovery,
+    Notification,
+}
+
 struct Tree<'a> {
     root: &'a Path,
     feed: &'a Feed,
-    seen: BTreeMap<PathBuf, Stamp>,
+    seen: BTreeMap<PathBuf, Seen>,
+    pass: u64,
+    baseline_limit: u64,
     changed: bool,
     incomplete: bool,
-    arrivals: Option<super::capture::Arrivals>,
+    arrivals: super::capture::Arrivals,
+    hints: Option<&'a Receiver<PathBuf>>,
+    rescan: bool,
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
+    fn new(root: &'a Path, feed: &'a Feed, keep_room: bool) -> Self {
+        let budget = feed.pool.read().unwrap().limits().payload_bytes;
+        // A full worktree should leave room to observe the next save.
+        let reserve = if keep_room {
+            (budget / 8).min(FILE_LIMIT)
+        } else {
+            0
+        };
+        Self {
+            root,
+            feed,
+            seen: BTreeMap::new(),
+            pass: 0,
+            baseline_limit: budget - reserve,
+            changed: false,
+            incomplete: false,
+            arrivals: super::capture::Arrivals::default(),
+            hints: None,
+            rescan: false,
+        }
+    }
+
     // Issue membership only for the new occurrence. Repeated OS notifications are cheap.
     fn publish(
         &mut self,
@@ -170,10 +214,29 @@ impl Tree<'_> {
         Ok(None)
     }
 
-    fn sample(&mut self, path: &Path, meta: &Metadata, force: bool) -> Result<(), String> {
+    fn fits_baseline(&self, len: u64) -> bool {
+        let used = self.feed.pool.read().unwrap().stats().unique_bytes;
+        len <= self.baseline_limit.saturating_sub(used)
+    }
+
+    fn sample(&mut self, path: &Path, meta: &Metadata, visit: Visit) -> Result<(), String> {
         let mut stamp = Stamp::from(meta);
-        if !force && self.seen.get(path) == Some(&stamp) {
-            return Ok(());
+        let baseline = matches!(visit, Visit::Baseline);
+        if let Some(prior) = self.seen.get_mut(path) {
+            // A direct notification may have supplied newer metadata than
+            // the directory entry we just reached in this pass.
+            if prior.pass == self.pass && !matches!(visit, Visit::Notification) {
+                return Ok(());
+            }
+            prior.pass = self.pass;
+            let read = match visit {
+                Visit::Baseline | Visit::Scan => false,
+                Visit::Recovery => !prior.deferred,
+                Visit::Notification => true,
+            };
+            if !read && prior.stamp == stamp {
+                return Ok(());
+            }
         }
         let mut retry = false;
         let data = if stamp.link {
@@ -184,6 +247,10 @@ impl Tree<'_> {
             Err("special")
         } else if stamp.len > FILE_LIMIT {
             Err("file-limit")
+        } else if baseline && !self.fits_baseline(stamp.len) {
+            // Admission uses the upper bound before I/O. An unseen duplicate
+            // can also be deferred. Its next notification gets a fresh chance.
+            Err("baseline-limit")
         } else {
             let full = self.root.join(path);
             // Create and write can arrive in separate notifications. Give
@@ -193,6 +260,9 @@ impl Tree<'_> {
                     let new = full.symlink_metadata()?;
                     let fresh = Stamp::from(&new);
                     if !new.is_file() || fresh.link || fresh.len > FILE_LIMIT || fresh == stamp {
+                        return Err(first);
+                    }
+                    if baseline && !self.fits_baseline(fresh.len) {
                         return Err(first);
                     }
                     self.feed.retries.fetch_add(1, Ordering::Relaxed);
@@ -210,8 +280,8 @@ impl Tree<'_> {
                 let ty = file_type(path, b);
                 let bytes = halo_core::Prepared::new(b).map_err(|e| e.to_string())?;
                 let updated = self.publish(path, |p, name| p.put_prepared(name, ty, bytes))?;
-                if let (Some(id), Some(arrivals)) = (updated, &mut self.arrivals) {
-                    arrivals
+                if let Some(id) = updated.filter(|_| !baseline) {
+                    self.arrivals
                         .observe(self.feed, id, b)
                         .map_err(|e| e.to_string())?;
                 }
@@ -227,7 +297,14 @@ impl Tree<'_> {
         if retry {
             stored.len = u64::MAX;
         }
-        self.seen.insert(path.to_owned(), stored);
+        self.seen.insert(
+            path.to_owned(),
+            Seen {
+                stamp: stored,
+                pass: self.pass,
+                deferred: matches!(data, Err("baseline-limit")),
+            },
+        );
         Ok(())
     }
 
@@ -237,7 +314,16 @@ impl Tree<'_> {
         // participate, including dependencies under a build directory.
         let mut pending = VecDeque::from([PathBuf::new()]);
         let mut generated = VecDeque::new();
-        let mut visited = BTreeSet::new();
+        self.pass += 1;
+        self.rescan = false;
+        let visit = if force {
+            Visit::Recovery
+        } else if self.pass == 1 {
+            Visit::Baseline
+        } else {
+            Visit::Scan
+        };
+        let mut next_edit = Instant::now();
         let mut excluded = 0;
         let mut complete = true;
         while let Some(dir) = pending.pop_front().or_else(|| generated.pop_front()) {
@@ -262,12 +348,20 @@ impl Tree<'_> {
             let mut paths = Vec::new();
             for entry in entries {
                 match entry {
-                    Ok(e) => paths.push(dir.join(e.file_name())),
+                    Ok(e) => paths.push((dir.join(e.file_name()), e)),
                     Err(_) => complete = false,
                 }
             }
-            paths.sort_unstable();
-            for path in paths {
+            paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            for (path, entry) in paths {
+                if let Some(rx) = self.hints {
+                    if Instant::now() >= next_edit {
+                        if let Ok(first) = rx.try_recv() {
+                            self.accept(first, rx)?;
+                        }
+                        next_edit = Instant::now() + YIELD_TO_EDITS;
+                    }
+                }
                 if self.feed.stopping() {
                     return Ok(());
                 }
@@ -275,7 +369,9 @@ impl Tree<'_> {
                     excluded += 1;
                     continue;
                 }
-                let Ok(meta) = self.root.join(&path).symlink_metadata() else {
+                // On Windows the directory entry already carries this metadata.
+                // A file read still verifies the opened handle and the final path.
+                let Ok(meta) = entry.metadata() else {
                     complete = false;
                     continue;
                 };
@@ -289,8 +385,7 @@ impl Tree<'_> {
                         pending.push_back(path.clone());
                     }
                 }
-                self.sample(&path, &meta, force)?;
-                visited.insert(path);
+                self.sample(&path, &meta, visit)?;
             }
         }
         self.feed.excluded.store(excluded, Ordering::Relaxed);
@@ -301,9 +396,9 @@ impl Tree<'_> {
         } else {
             let removed: Vec<_> = self
                 .seen
-                .keys()
-                .filter(|p| !visited.contains(*p))
-                .cloned()
+                .iter()
+                .filter(|(_, s)| s.pass != self.pass)
+                .map(|(p, _)| p.clone())
                 .collect();
             for path in removed.into_iter().rev() {
                 self.publish(&path, Pool::remove)?;
@@ -324,25 +419,33 @@ impl Tree<'_> {
         self.scan(missed != 0)
     }
 
+    fn accept(&mut self, first: PathBuf, rx: &Receiver<PathBuf>) -> Result<(), String> {
+        let mut events = BTreeSet::from([first]);
+        events.extend(rx.try_iter().take(HINT_BATCH - 1));
+        self.reconcile(events)
+    }
+
+    // A directory event can require another pass. Remember it instead of
+    // entering a second scan recursively while the first is still running.
     fn reconcile(&mut self, events: BTreeSet<PathBuf>) -> Result<(), String> {
         if !self
             .root
             .symlink_metadata()
             .is_ok_and(|m| m.is_dir() && !Stamp::from(&m).link)
         {
-            return self.scan(false);
+            self.rescan = true;
+            return Ok(());
         }
-        let mut rescan = false;
         for full in events {
             if self.feed.stopping() {
                 return Ok(());
             }
             let Ok(path) = full.strip_prefix(self.root) else {
-                rescan = true;
+                self.rescan = true;
                 continue;
             };
             if path.as_os_str().is_empty() {
-                rescan = true;
+                self.rescan = true;
                 continue;
             }
             if path_name(path).is_none() {
@@ -354,7 +457,10 @@ impl Tree<'_> {
                 .skip(1)
                 .take_while(|p| !p.as_os_str().is_empty())
             {
-                if !self.seen.get(parent).is_some_and(|s| s.dir && !s.link)
+                if !self
+                    .seen
+                    .get(parent)
+                    .is_some_and(|s| s.stamp.dir && !s.stamp.link)
                     || !self
                         .root
                         .join(parent)
@@ -365,22 +471,19 @@ impl Tree<'_> {
                     break;
                 }
             }
-            if !safe || self.seen.get(path).is_some_and(|s| s.dir) {
-                rescan = true;
+            if !safe || self.seen.get(path).is_some_and(|s| s.stamp.dir) {
+                self.rescan = true;
                 continue;
             }
             match full.symlink_metadata() {
-                Ok(m) if !m.is_dir() => self.sample(path, &m, true)?,
+                Ok(m) if !m.is_dir() => self.sample(path, &m, Visit::Notification)?,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if self.seen.remove(path).is_some() {
                         self.publish(path, Pool::remove)?;
                     }
                 }
-                _ => rescan = true,
+                _ => self.rescan = true,
             }
-        }
-        if rescan {
-            self.scan(false)?;
         }
         Ok(())
     }
@@ -422,17 +525,10 @@ pub(super) fn watch(
     feed: &Feed,
     compiler: Option<SyncSender<()>>,
 ) -> Result<(), String> {
-    let mut tree = Tree {
-        root,
-        feed,
-        seen: BTreeMap::new(),
-        changed: false,
-        incomplete: false,
-        arrivals: None,
-    };
     let native = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     let capacity = if native && !once { HINT_CAPACITY } else { 0 };
     let (tx, rx) = std::sync::mpsc::sync_channel::<PathBuf>(capacity);
+    let mut tree = Tree::new(root, feed, !once || compiler.is_some());
     let lost = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let watcher = if once {
@@ -443,6 +539,7 @@ pub(super) fn watch(
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let watcher: Option<()> = None;
     let tick = if watcher.is_some() {
+        tree.hints = Some(&rx);
         Duration::from_secs(3)
     } else {
         Duration::from_millis(250)
@@ -453,9 +550,6 @@ pub(super) fn watch(
         .directory(".")
         .map_err(|e| e.to_string())?;
     tree.scan(false)?;
-    // Baseline binaries are ordinary worktree bytes. Decode new native
-    // emissions as they arrive, independently of how someone builds them.
-    tree.arrivals = Some(super::capture::Arrivals::default());
     feed.status(if once {
         "indexed"
     } else if watcher.is_some() {
@@ -482,12 +576,10 @@ pub(super) fn watch(
             break;
         }
         if let Ok(path) = rx.recv_timeout(SETTLE) {
-            let mut events = BTreeSet::from([path]);
-            events.extend(rx.try_iter().take(HINT_BATCH - 1));
-            tree.reconcile(events)?;
+            tree.accept(path, &rx)?;
         }
         let missed = lost.swap(0, Ordering::Relaxed);
-        if missed != 0 || last.elapsed() >= tick {
+        if tree.rescan || missed != 0 || last.elapsed() >= tick {
             tree.refresh(missed)?;
             last = Instant::now();
         }
@@ -501,6 +593,76 @@ pub(super) fn watch(
 }
 
 #[test]
+fn a_queued_save_takes_precedence_over_a_baseline_entry() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("halo/fixtures/dinner")
+        .canonicalize()
+        .unwrap();
+    let feed = Feed::new().unwrap();
+    let (tx, rx) = std::sync::mpsc::sync_channel(2);
+    // The directory hint requires a future pass. The pending file gets
+    // the reserved space even when its baseline entry would not fit.
+    tx.send(root.clone()).unwrap();
+    tx.send(root.join("main.c")).unwrap();
+    let mut tree = Tree::new(&root, &feed, true);
+    tree.baseline_limit = 0;
+    tree.hints = Some(&rx);
+    tree.scan(false).unwrap();
+    assert!(tree.rescan);
+    let first = feed.pool.read().unwrap().head("main.c").unwrap();
+    tree.scan(false).unwrap();
+    assert!(!tree.rescan);
+    let p = feed.pool.read().unwrap();
+    assert_eq!(p.head("main.c"), Some(first));
+    assert_eq!(
+        p.bytes(first).unwrap().to_vec(),
+        fs::read(root.join("main.c")).unwrap()
+    );
+}
+
+#[test]
+fn a_full_baseline_still_accepts_a_live_change() {
+    let dir =
+        std::env::temp_dir().join(format!("halo baseline {:016x}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.canonicalize().unwrap();
+    let second = root.join("b");
+    fs::write(root.join("a"), b"1234567").unwrap();
+    fs::write(&second, b"8").unwrap();
+    let feed = Feed::new().unwrap();
+    *feed.pool.write().unwrap() = Pool::with_limits(halo_core::Limits {
+        records: 32,
+        payload_bytes: 8,
+    })
+    .unwrap();
+    let mut tree = Tree::new(&root, &feed, true);
+    tree.scan(false).unwrap();
+    tree.refresh(1).unwrap();
+    let gap = {
+        let p = feed.pool.read().unwrap();
+        let id = p.head("b").unwrap();
+        assert_eq!(p.get(id).unwrap().ty, "baseline-limit");
+        assert_eq!(p.stats().path_gaps, 1);
+        assert_eq!(p.stats().unique_bytes, 7);
+        id
+    };
+    // An explicit notification can promote a deferred member.
+    tree.reconcile(BTreeSet::from([second.clone()])).unwrap();
+    {
+        let p = feed.pool.read().unwrap();
+        assert_eq!(p.stats().path_gaps, 0);
+        assert_eq!(p.stats().files, 2);
+        assert_eq!(p.bytes(p.head("b").unwrap()).unwrap().to_vec(), b"8");
+        assert_eq!(p.get(gap).unwrap().ty, "baseline-limit");
+    }
+    fs::remove_file(second).unwrap();
+    tree.scan(false).unwrap();
+    assert_eq!(feed.pool.read().unwrap().stats().files, 1);
+    fs::remove_file(root.join("a")).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn notification_loss_forces_a_read_even_when_the_stamp_matches() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("halo/fixtures/dinner")
@@ -510,14 +672,15 @@ fn notification_loss_forces_a_read_even_when_the_stamp_matches() {
     let file = root.join(&path);
     let now = fs::read(&file).unwrap();
     let feed = Feed::new().unwrap();
-    let mut tree = Tree {
-        root: &root,
-        feed: &feed,
-        seen: BTreeMap::from([(path, Stamp::from(&file.symlink_metadata().unwrap()))]),
-        changed: false,
-        incomplete: false,
-        arrivals: None,
-    };
+    let mut tree = Tree::new(&root, &feed, true);
+    tree.seen.insert(
+        path,
+        Seen {
+            stamp: Stamp::from(&file.symlink_metadata().unwrap()),
+            pass: 0,
+            deferred: false,
+        },
+    );
     // Model an earlier file with exactly the same metadata. Leave the fixture alone.
     let old = feed
         .pool

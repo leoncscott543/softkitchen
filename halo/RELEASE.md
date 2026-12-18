@@ -16,6 +16,8 @@ For a trusted C or standalone Rust example, try `halo --core --build --query "ki
 
 Treat the terminal and any captures as private. This mode includes generated files, skips common private names and links, and cannot detect every secret. It caps a worktree file at 64 MiB, unique payloads at 512 MiB and a session at eight million rows. Inspect `kind=gap` for missing observations and `kind=gap head` for paths that remain unresolved. A scan and filesystem notifications can miss intermediate edits.
 
+Opening a large folder live or with `--build` leaves up to 64 MiB for new work. Use `type=baseline-limit head` to find files deferred on the first pass. Save a file to give it another chance, or open a smaller folder for more coverage. See [memory and limits](CORE.md#memory-and-limits).
+
 ## One project, one file
 
 The first time a detected program starts in watch mode, Halo creates a file named after its folder, such as `hello-world.halo`. Keep working in the same folder. When you save, Halo records the files it saw and whether the new program launched. A failed build leaves the previous process running and the broken draft available for inspection.

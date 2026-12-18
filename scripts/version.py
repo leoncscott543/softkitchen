@@ -24,7 +24,7 @@ def number(parts):
 
 def ships(path):
     """Files that enter the application or change how it is built."""
-    if path.startswith("halo/lab/"):
+    if path.startswith(("halo/lab/", "halo/fixtures/")):
         return False
     return (path in {"Cargo.toml", "Cargo.lock", "build.rs", "halo.sh", "halo/RELEASE.md",
                      "LICENSE-MIT", "LICENSE-APACHE", "scripts/package.py", "scripts/targets.json"}
@@ -70,8 +70,11 @@ def plan(base, current, paths):
         raise ValueError("The Halo version went backwards. Update from main first.")
     if current == base and any(map(ships, paths)):
         raise ValueError("Product changed. Run python scripts/version.py prepare and commit the Cargo files.")
-    full = current > base or any(p.startswith((".github/workflows/", "hello-world/", "halo/test_"))
-                                 or p in {"scripts/release.py", "scripts/version.py"} for p in paths)
+    full = current > base or any(
+        p.startswith((".github/workflows/", "hello-world/", "tests/", "halo/test_", "halo/fixtures/"))
+        or p in {"scripts/handoff.py", "scripts/test-msvc.cmd", "scripts/release.py", "scripts/version.py"}
+        for p in paths
+    )
     return full, current > base
 
 

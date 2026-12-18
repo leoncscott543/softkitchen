@@ -167,11 +167,26 @@ def clean():
         raise ValueError("Finish the worktree's changes before shipping. Use 'save' for named files.")
 
 
+def carry_issue(issue, pr):
+    # Add missing categories, preserving other labels and any PR-specific milestone.
+    labels = {item["name"] for item in issue["labels"]} - {"in progress"}
+    missing = labels - {item["name"] for item in pr["labels"]}
+    route = f"issues/{pr['number']}"
+    if missing:
+        api(route + "/labels", {"labels": sorted(missing)})
+    milestone = issue["milestone"]
+    if milestone and milestone["state"] == "open" and pr["milestone"] is None:
+        api(route, {"milestone": milestone["number"]}, "PATCH")
+
+
 def pull(branch, number, proof, draft):
     route = f"pulls?head={OWNER}:{branch}&base=main&state=all"
     prs = [p for p in api(route) if p["head"]["repo"] and p["head"]["repo"]["full_name"] == REPO]
     if len(prs) > 1 or (prs and prs[0]["state"] != "open"):
         raise ValueError("That branch already has a closed or ambiguous PR. Inspect its history.")
+    issue = api(f"issues/{number}")
+    if issue["state"] != "open" or "pull_request" in issue:
+        raise ValueError("Shipping requires an open issue. Check with its owner.")
     if prs:
         pr = prs[0]
         if pr["draft"] and not draft:
@@ -179,11 +194,13 @@ def pull(branch, number, proof, draft):
         if draft and not pr["draft"]:
             raise ValueError("The existing PR is already ready for review.")
     else:
-        title = api(f"issues/{number}")["title"]
         body = f"Closes #{number}\n\n## How I checked it\n\n{proof.strip()}\n"
-        pr = api("pulls", {"head": branch, "base": "main", "title": title,
+        pr = api("pulls", {"head": branch, "base": "main", "title": issue["title"],
                            "body": body, "draft": draft})
     print(pr["html_url"], flush=True)
+    if pr["head"]["sha"] != git("rev-parse", "HEAD").strip():
+        raise ValueError("The remote branch changed. Check its owner before updating the PR.")
+    carry_issue(issue, pr)
     return api(f"pulls/{pr['number']}")
 
 

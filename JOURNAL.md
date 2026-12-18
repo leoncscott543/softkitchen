@@ -70,6 +70,12 @@ What does it mean to say a download works? On Windows Arm the native program ran
 
 I want the agent who changes Halo to try the file I'll actually open. [Give the download its own check](halo/ARCHITECTURE.md#replacing-halo-itself), keep the last one around and let me follow either one back to the change that made it.
 
+## 2026-12-18 · Half a copy
+
+I saved a working program on Windows, broke it, fixed it and took just the document to Linux. All three revisions came along. What if I pull the drive out too soon?
+
+A short copy could leave Halo waiting for more bytes. A copy missing an entire page could look neatly finished and still stop the reader. [Check how many pages the document expects](halo/ARCHITECTURE.md#replacing-halo-itself) while we have it open. If some are missing, leave it alone and tell me to copy the original again.
+
 ## 2026-12-18 · What would we borrow from a factory?
 
 I'd like to be able to say “show me how you checked that” and try it myself. We're borrowing [a skills library](third_party/README.md) while we figure out what belongs in Kitchen. One useful idea is to keep the steps for trying each feature right beside the code.

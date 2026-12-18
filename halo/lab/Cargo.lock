@@ -4241,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "softkitchen-halo"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crossterm",
  "getrandom 0.3.4",

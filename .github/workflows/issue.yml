@@ -1,0 +1,28 @@
+name: Finish an issue
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  finish:
+    if: >-
+      github.repository == 'leoncscott543/softkitchen' &&
+      contains(github.event.issue.labels.*.name, 'in progress')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Remove only the completed work claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          issue="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
+          # Leave a reopened issue alone. A retry may find the label already gone.
+          claimed=$(gh api "$issue" --jq '.state == "closed" and any(.labels[]; .name == "in progress")')
+          if [[ "$claimed" == true ]]; then
+            gh api --method DELETE --silent "$issue/labels/in%20progress"
+          fi

@@ -6,6 +6,8 @@ What can a second reader do with the exact bytes we already have?
 
 This optional Rust package has its own lockfile and toolchain requirement. The ordinary terminal does not build it. Use Rust 1.95 or later, a C toolchain and libclang. The checked configuration is Linux x86-64. The dependency graph is much larger than the terminal's.
 
+After a change to the parent package version, refresh the local path entry with `cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu --manifest-path halo/lab/Cargo.toml` on Linux. Review the lockfile diff before running with `--locked`.
+
 ```sh
 cargo run --release --locked --manifest-path halo/lab/Cargo.toml
 cargo run --release --locked --manifest-path halo/lab/Cargo.toml -- --loopback

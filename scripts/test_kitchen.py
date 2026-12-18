@@ -105,6 +105,31 @@ class ReviewTest(unittest.TestCase):
                    "state": "open", "merged": False, "html_url": "pr/12"}
         self.api = self.enterContext(patch.object(kitchen, "api"))
 
+    def test_add_issue_context_without_overwriting_reviewers(self):
+        issue = {"labels": [{"name": "delivery"}, {"name": "feature"}, {"name": "in progress"}],
+                 "milestone": {"number": 3, "state": "open"}}
+        pr = {**self.pr, "labels": [{"name": "feature"}, {"name": "reviewed"}], "milestone": None}
+        kitchen.carry_issue(issue, pr)
+        self.assertEqual([c.args for c in self.api.call_args_list], [
+            ("issues/12/labels", {"labels": ["delivery"]}),
+            ("issues/12", {"milestone": 3}, "PATCH"),
+        ])
+        self.api.reset_mock()
+        pr["labels"].append({"name": "delivery"})
+        pr["milestone"] = {"number": 4}
+        kitchen.carry_issue(issue, pr)
+        self.api.assert_not_called()
+        pr["milestone"] = None
+        issue["milestone"]["state"] = "closed"
+        kitchen.carry_issue(issue, pr)
+        self.api.assert_not_called()
+
+    def test_closed_issue_cannot_open_another_pull_request(self):
+        self.api.side_effect = [[], {"state": "closed", "title": "Paused"}]
+        with self.assertRaisesRegex(ValueError, "open issue"):
+            kitchen.pull("feature/7", 7, "Reproduced", False)
+        self.assertEqual(self.api.call_count, 2)
+
     def test_automatic_merge_is_bound_to_verified_head(self):
         kitchen.arm(self.pr, "head")
         self.assertEqual(self.api.call_args.args[0], "graphql")

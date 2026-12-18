@@ -5,6 +5,7 @@ mod tests;
 mod tools;
 
 use super::Feed;
+use halo_core::{Horizon, Reader};
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
@@ -35,7 +36,34 @@ fn failed(e: impl std::fmt::Display) -> Value {
     json!({"content":[{"type":"text","text":e.to_string()}],"isError":true})
 }
 
-fn invoke<T: Tool>(feed: &Feed, args: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+struct Input<'a> {
+    feed: &'a Feed,
+    index: &'a mut Reader,
+}
+
+impl Input<'_> {
+    fn stopped(&self) -> bool {
+        self.feed.stopping() || self.feed.done.load(Ordering::Acquire)
+    }
+
+    // Discovery works immediately. Wait for the opening scan only when
+    // someone asks for data. All queries run on the reader's own index.
+    fn view(&mut self) -> Result<Horizon<'_>, &'static str> {
+        while !self.feed.indexed.load(Ordering::Acquire) {
+            if self.stopped() {
+                return Err("initial scan interrupted");
+            }
+            thread::park_timeout(Duration::from_millis(100));
+        }
+        self.index.advance(usize::MAX);
+        Ok(self.index.pool().view())
+    }
+}
+
+fn invoke<T: Tool>(
+    input: &mut Input<'_>,
+    args: &Value,
+) -> Result<Value, Box<dyn std::error::Error>> {
     if !args.is_object()
         || args["select"]
             .as_object()
@@ -44,33 +72,30 @@ fn invoke<T: Tool>(feed: &Feed, args: &Value) -> Result<Value, Box<dyn std::erro
         return Err("Expected a tool arguments object with a valid selection".into());
     }
     let request = T::deserialize(args)?;
-    // Discovery works immediately. The first tool call should never mistake
-    // a directory that is still opening for an empty project.
-    while !feed.indexed.load(Ordering::Acquire) {
-        if feed.stopping() || feed.done.load(Ordering::Acquire) {
-            return Err("initial scan interrupted".into());
-        }
-        thread::park_timeout(Duration::from_millis(100));
-    }
-    let answer = request.execute(&feed.pool.read().unwrap())?;
+    let answer = request.execute(input.view()?)?;
     let data = serde_json::to_value(answer)?;
     let mut result = json!({"content":[{"type":"text","text":data.to_string()}],"isError":false});
     result["structuredContent"] = data;
     Ok(result)
 }
 
-fn call(feed: &Feed, params: &Value) -> Result<Value, Value> {
+fn call(input: &mut Input<'_>, params: &Value) -> Result<Value, Value> {
     let args = &params["arguments"];
     let result = match params["name"].as_str() {
-        Some("halo_query") => invoke::<tools::Query>(feed, args),
-        Some("halo_read") => invoke::<tools::Read>(feed, args),
+        Some("halo_query") => invoke::<tools::Query>(input, args),
+        Some("halo_read") => invoke::<tools::Read>(input, args),
         _ => return Err(error(-32602, "Unknown tool")),
     };
     Ok(result.unwrap_or_else(failed))
 }
 
 impl Session {
-    fn request(&mut self, feed: &Feed, method: &str, params: &Value) -> Result<Value, Value> {
+    fn request(
+        &mut self,
+        input: &mut Input<'_>,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, Value> {
         let info = || json!({"name":"halo","version":crate::VERSION});
         let meta = &params["_meta"];
         let modern = meta.get(VERSION).is_some();
@@ -116,7 +141,7 @@ impl Session {
             }
             "ping" => json!({}),
             "tools/list" => tools::list(),
-            "tools/call" => call(feed, params)?,
+            "tools/call" => call(input, params)?,
             _ => return Err(error(-32601, "Method not found")),
         };
         if modern {
@@ -125,7 +150,7 @@ impl Session {
         Ok(result)
     }
 
-    fn reply(&mut self, feed: &Feed, line: &[u8]) -> Option<Value> {
+    fn reply(&mut self, input: &mut Input<'_>, line: &[u8]) -> Option<Value> {
         let invalid = |code, msg| Some(json!({"jsonrpc":"2.0","id":null,"error":error(code,msg)}));
         let Ok(req) = serde_json::from_slice::<Value>(line) else {
             return invalid(-32700, "Invalid JSON or request over 64 KiB");
@@ -144,7 +169,7 @@ impl Session {
             return invalid(-32600, "Expected an integer or string request ID");
         }
         let mut response = json!({"jsonrpc":"2.0","id":id});
-        match self.request(feed, method, &req["params"]) {
+        match self.request(input, method, &req["params"]) {
             Ok(value) => response["result"] = value,
             Err(e) => response["error"] = e,
         }
@@ -175,16 +200,18 @@ fn receive(input: &mut impl BufRead, send: mpsc::SyncSender<Vec<u8>>) -> io::Res
     Ok(())
 }
 
-pub(super) fn run(feed: &Feed) -> io::Result<()> {
+pub(super) fn run(feed: &Feed, index: &mut Reader) -> io::Result<()> {
+    let mut input = Input { feed, index };
     // A blocked stdin must not prevent a stop signal or producer failure.
     let (send, receive_lines) = mpsc::sync_channel(4);
     thread::spawn(move || receive(&mut io::stdin().lock(), send));
     let mut session = Session::default();
     let mut output = io::stdout().lock();
-    while !feed.stopping() && !feed.done.load(Ordering::Acquire) {
+    while !input.stopped() {
+        input.index.advance(256);
         match receive_lines.recv_timeout(Duration::from_millis(100)) {
             Ok(line) => {
-                if let Some(response) = session.reply(feed, &line) {
+                if let Some(response) = session.reply(&mut input, &line) {
                     serde_json::to_writer(&mut output, &response)?;
                     writeln!(output)?;
                     output.flush()?;

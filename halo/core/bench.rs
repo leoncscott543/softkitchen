@@ -67,6 +67,11 @@ fn main() {
     time("count indexed", n, 256, |_| {
         p.count(black_box(&query)) as u64
     });
+    let dense = Query::parse("kind=sample name=probe type=u64").unwrap();
+    assert_eq!(p.count(&dense), n);
+    time("count 3 columns", n, 256, |_| {
+        p.count(black_box(&dense)) as u64
+    });
     time("frame of 32 IDs", 100_000, 64, |_| {
         p.select(black_box(&query))
             .take(32)
@@ -111,6 +116,30 @@ fn main() {
             .eq(data.iter().copied())
     );
     drop(p);
+    // Deliberately leave the reader idle through the entire capture.
+    let (mut source, mut reader) = Pool::stream(Default::default()).unwrap();
+    let s = source.series("batch", Value::U64(0)).unwrap();
+    let start = Instant::now();
+    for chunk in raw.chunks_exact(1024) {
+        source
+            .push_batch(s, Samples::U64(black_box(chunk)))
+            .unwrap();
+        source.publish_ready();
+    }
+    source.publish();
+    let put = start.elapsed();
+    let start = Instant::now();
+    let commits = reader.advance(usize::MAX);
+    let read = start.elapsed();
+    assert_eq!(reader.pool().count(&query), n);
+    println!(
+        "held reader   {} values in {commits} handoffs    {:.2} ns/value publish    {:.2} ns/value index",
+        n,
+        put.as_nanos() as f64 / n as f64,
+        read.as_nanos() as f64 / n as f64
+    );
+    frozen("u8 values", reader.pool(), &query);
+    drop((source, reader));
     let mut p = Pool::new().unwrap();
     let n = 100_000;
     let code = [0x89, 0xc8].repeat(n);
@@ -156,6 +185,10 @@ fn main() {
             .map(|i| u64::from(i.number()))
             .sum()
     });
+    assert_eq!(p.aggregate(&moves).bytes, 2 * n as u64);
+    time("measure mov", 30, 1, |_| {
+        p.aggregate(black_box(&moves)).bytes
+    });
     let stats = p.stats();
     println!(
         "{} instructions   {} column bytes   {} posting bytes   {} payload bytes",
@@ -164,6 +197,7 @@ fn main() {
         p.posting_bytes(),
         stats.unique_bytes
     );
+    frozen("instructions", &p, &moves);
     drop(p);
     edits();
 }
@@ -188,4 +222,32 @@ fn edits() {
         let q = Query::parse("kind=file head").unwrap();
         assert_eq!(p.count(&q), names.len());
     }
+}
+
+fn frozen(label: &str, p: &Pool, q: &Query) {
+    let mut data = Vec::new();
+    let begin = Instant::now();
+    let stats = p.freeze(&mut data).unwrap();
+    let encode = begin.elapsed();
+    let begin = Instant::now();
+    let view = halo_core::Frozen::open(&data).unwrap();
+    let open = begin.elapsed();
+    assert_eq!(view.count(q), p.count(q));
+    assert_eq!(view.aggregate(q), p.aggregate(q));
+    println!(
+        "{label}: {} rows   {} B active / {} B packed columns   {} B image   {encode:?} encode   {open:?} verify",
+        p.len(),
+        31 * u64::from(p.len()),
+        stats.column_bytes,
+        stats.encoded_bytes
+    );
+    time(&format!("packed count {label}"), 32, 1, |_| {
+        view.count(black_box(q)) as u64
+    });
+    time(&format!("packed IDs {label}"), 20_000, 32, |_| {
+        view.select(black_box(q))
+            .take(32)
+            .map(|id| u64::from(id.number()))
+            .sum()
+    });
 }

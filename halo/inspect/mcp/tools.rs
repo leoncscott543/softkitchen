@@ -2,7 +2,7 @@
 //! Copy only page metadata. A byte read takes a lease and encodes it later.
 
 use halo_core::{
-    Bytes, Evidence, Horizon, Id, Kind, Moment, Pool, Record, Relation, Select, Value as Scalar,
+    Bytes, Evidence, Horizon, Id, Kind, Moment, Record, Relation, Select, Value as Scalar,
 };
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema, schema_for};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
@@ -267,7 +267,7 @@ pub(super) struct Reading {
     next: Option<u32>,
 }
 
-// A lease crosses the read lock. Materialize only the requested slice, after unlocking.
+// Materialize only the requested slice, when encoding the reply.
 struct Chunk(Bytes);
 
 impl Serialize for Chunk {
@@ -288,18 +288,14 @@ impl Serialize for Chunk {
 
 type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 
-fn view(pool: &Pool, at: Option<At>) -> halo_core::Result<Horizon<'_>> {
-    pool.at(at.map_or_else(|| pool.moment(), |t| t.0))
-}
-
 pub(super) trait Tool: serde::de::DeserializeOwned + JsonSchema {
     type Output: Serialize + JsonSchema;
-    fn execute(self, pool: &Pool) -> ResultOf<Self::Output>;
+    fn execute(self, view: Horizon<'_>) -> ResultOf<Self::Output>;
 }
 
 impl Tool for Query {
     type Output = Page;
-    fn execute(self, pool: &Pool) -> ResultOf<Page> {
+    fn execute(self, view: Horizon<'_>) -> ResultOf<Page> {
         let n = self.limit.unwrap_or(32);
         if !(1..=64).contains(&n) {
             return Err("limit must be 1..64".into());
@@ -307,7 +303,7 @@ impl Tool for Query {
         if self.before.is_some() && self.at.is_none() {
             return Err("continue with at and before".into());
         }
-        let v = view(pool, self.at)?;
+        let v = self.at.map_or(Ok(view), |at| view.at(at.0))?;
         let mut rows = v.query_before(self.select.select(), self.before.map(|id| id.0))?;
         let records = rows
             .by_ref()
@@ -325,12 +321,12 @@ impl Tool for Query {
 
 impl Tool for Read {
     type Output = Reading;
-    fn execute(self, pool: &Pool) -> ResultOf<Reading> {
+    fn execute(self, view: Horizon<'_>) -> ResultOf<Reading> {
         let n = self.limit.unwrap_or(4096);
         if !(1..=4096).contains(&n) {
             return Err("limit must be 1..4096".into());
         }
-        let v = view(pool, self.at)?;
+        let v = self.at.map_or(Ok(view), |at| view.at(at.0))?;
         let record = match (self.id, self.path.as_deref()) {
             (Some(id), None) => v.read(id.0)?,
             (None, Some(path)) => v

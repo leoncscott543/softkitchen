@@ -1,21 +1,25 @@
 use super::*;
 
-fn ready() -> Feed {
-    let feed = Feed::new().unwrap();
+fn ready() -> (Feed, Reader) {
+    let (feed, index) = Feed::pair(halo_core::Limits::default()).unwrap();
     feed.indexed.store(true, Ordering::Release);
-    feed
+    (feed, index)
 }
 
 #[test]
 fn discovery_and_initialization_are_independent() {
-    let feed = ready();
+    let (feed, mut index) = ready();
+    let mut input = Input {
+        feed: &feed,
+        index: &mut index,
+    };
     let mut session = Session::New;
     let mut send = |id: Option<&str>, method: &str, params: Value| {
         let mut message = json!({"jsonrpc":"2.0","method":method,"params":params});
         if let Some(id) = id {
             message["id"] = json!(id);
         }
-        session.reply(&feed, message.to_string().as_bytes())
+        session.reply(&mut input, message.to_string().as_bytes())
     };
     let modern = |v| json!({"_meta":{VERSION:v, "io.modelcontextprotocol/clientCapabilities":{}}});
     let result = send(Some("discover"), "server/discover", modern(MODERN)).unwrap();
@@ -52,7 +56,11 @@ fn discovery_and_initialization_are_independent() {
 
 #[test]
 fn invalid_inputs_never_fall_back_to_live_or_another_session() {
-    let feed = ready();
+    let (feed, mut index) = ready();
+    let mut input = Input {
+        feed: &feed,
+        index: &mut index,
+    };
     let id = feed
         .pool
         .write()
@@ -60,6 +68,7 @@ fn invalid_inputs_never_fall_back_to_live_or_another_session() {
         .put("a", "bytes", b"a")
         .unwrap()
         .to_string();
+    feed.flush();
     let mut other = halo_core::Pool::new().unwrap();
     let foreign = other.put("a", "bytes", b"b").unwrap().to_string();
     for args in [
@@ -74,7 +83,7 @@ fn invalid_inputs_never_fall_back_to_live_or_another_session() {
         json!({}),
         json!([id]),
     ] {
-        assert!(invoke::<tools::Read>(&feed, &args).is_err(), "{args}");
+        assert!(invoke::<tools::Read>(&mut input, &args).is_err(), "{args}");
     }
     for args in [
         json!({"select":"state","at":null}),
@@ -86,9 +95,9 @@ fn invalid_inputs_never_fall_back_to_live_or_another_session() {
         json!({"select":"state","limit":65}),
         json!({"select":"timeline","root":".."}),
     ] {
-        assert!(invoke::<tools::Query>(&feed, &args).is_err(), "{args}");
+        assert!(invoke::<tools::Query>(&mut input, &args).is_err(), "{args}");
     }
-    let valid = invoke::<tools::Read>(&feed, &json!({"id":id})).unwrap();
+    let valid = invoke::<tools::Read>(&mut input, &json!({"id":id})).unwrap();
     assert_eq!(valid["structuredContent"]["data"]["text"], "a");
 }
 
@@ -98,11 +107,15 @@ fn oversized_or_malformed_input_cannot_consume_the_next_message() {
     wire.extend_from_slice(b"tail\n{\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
     let (send, lines) = mpsc::sync_channel(3);
     receive(&mut wire.as_slice(), send).unwrap();
-    let feed = ready();
+    let (feed, mut index) = ready();
+    let mut input = Input {
+        feed: &feed,
+        index: &mut index,
+    };
     let mut server = Session::Ready;
     let replies: Vec<_> = lines
         .iter()
-        .map(|line| server.reply(&feed, &line).unwrap())
+        .map(|line| server.reply(&mut input, &line).unwrap())
         .collect();
     assert_eq!(replies[0]["error"]["code"], -32700);
     assert_eq!(replies[1]["error"]["code"], -32700);

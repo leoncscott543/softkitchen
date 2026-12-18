@@ -175,6 +175,8 @@ pub(super) fn index(c: &Capture<'_>, ir: Id, bytes: &[u8]) -> Result<()> {
                     (Kind::Field, "member")
                 }
                 Some("!DIDerivedType") => (Kind::Type, "derived"),
+                Some("!DIEnumerator") => (Kind::Field, "enumerator"),
+                Some("!DIStringType") => (Kind::Type, "string"),
                 Some("!DISubroutineType") => (Kind::Type, "signature"),
                 Some("!DILocalVariable") => (Kind::Field, "local"),
                 Some("!DIGlobalVariable") => (Kind::Field, "global"),
@@ -193,7 +195,7 @@ pub(super) fn index(c: &Capture<'_>, ir: Id, bytes: &[u8]) -> Result<()> {
                 .span(ir, span, kind, &name, ty)?;
             source_link(c, ir, id, &meta, key)?;
             definitions.insert(key, id);
-            for field in ["baseType", "type", "scope"] {
+            for field in ["baseType", "type", "scope", "containingType"] {
                 if let Some(target) = attr(info, field).and_then(reference) {
                     refs.push((id, target, field));
                 }

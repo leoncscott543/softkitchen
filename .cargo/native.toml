@@ -1,0 +1,3 @@
+# Matches alongside the Windows CRT rule in config.toml.
+[target.'cfg(all())']
+rustflags = ["-C", "target-cpu=native"]

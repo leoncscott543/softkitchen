@@ -12,11 +12,16 @@
 //! assert_eq!(p.view().query(Select::History("main.c"))?.count(), 2);
 //! # Ok::<(), halo_core::Error>(())
 //! ```
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 mod bytes;
 mod code;
+#[allow(unsafe_code)]
 mod columns;
+mod frozen;
 mod horizon;
+mod live;
+pub use frozen::{Frozen, FrozenBytes, FrozenStats};
+pub use live::{CapturePool, Reader};
 mod index;
 mod query;
 #[cfg(test)]
@@ -28,7 +33,7 @@ pub use columns::{Batch, ROWS, Sealed};
 use columns::{Page, Row};
 pub use horizon::{Horizon, Moment, Select};
 use index::Index;
-pub use query::Query;
+pub use query::{Aggregate, Query};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc, time::Instant};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -153,6 +158,49 @@ pub struct Record<'a> {
     pub sample: Option<(Id, Value)>,
 }
 
+impl<'a> Record<'a> {
+    fn decode(id: Id, r: Row, name: &'a str, ty: &'a str) -> Self {
+        let local = |number| Id {
+            epoch: id.epoch,
+            number,
+        };
+        let [x, y, z] = r.data;
+        let link = r.relation.map(|relation| Link {
+            from: local(x),
+            to: local(y),
+            relation,
+            scope: (z != 0).then(|| local(z)),
+        });
+        let sample = (r.kind == Kind::Sample).then(|| {
+            let bits = u64::from(y) | (u64::from(z) << 32);
+            (
+                local(x),
+                match ty {
+                    "i64" => Value::I64(bits as i64),
+                    "f64" => Value::F64(f64::from_bits(bits)),
+                    _ => Value::U64(bits),
+                },
+            )
+        });
+        let range = (link.is_none() && sample.is_none() && x != 0).then_some(RangeInfo {
+            body: x,
+            offset: y,
+            len: z,
+        });
+        Record {
+            id,
+            name,
+            kind: r.kind,
+            ty,
+            evidence: r.evidence,
+            nanos: r.nanos,
+            link,
+            range,
+            sample,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RangeInfo {
     pub body: u32,
@@ -244,7 +292,7 @@ struct Dictionary {
 }
 
 impl Dictionary {
-    fn bind(&mut self, text: &str) -> u32 {
+    fn bind<const INDEXED: bool>(&mut self, text: &str) -> u32 {
         if let Some(&k) = self.keys.get(text) {
             return k;
         }
@@ -252,8 +300,10 @@ impl Dictionary {
         let owned = Arc::<str>::from(text);
         self.keys.insert(owned.clone(), k);
         self.words.push(owned);
-        self.names.push(Index::default());
-        self.types.push(Index::default());
+        if INDEXED {
+            self.names.push(Index::default());
+            self.types.push(Index::default());
+        }
         k
     }
 }
@@ -262,13 +312,14 @@ impl Dictionary {
 // the part and source links. Keep both IDs inside the index slot.
 type Postings = HashMap<u32, smallvec::SmallVec<[u32; 2]>>;
 
-pub struct Pool {
+pub struct Pool<const INDEXED: bool = true> {
+    port: Option<live::Port>,
     epoch: u64,
     start: Instant,
     limits: Limits,
     len: u32,
     // Growing the directory must not move or copy earlier column buffers.
-    pages: Vec<Arc<Page>>,
+    pages: Vec<Page>,
     arena: Arena,
     words: Dictionary,
     by_kind: [Index; Kind::ALL.len()],
@@ -276,8 +327,10 @@ pub struct Pool {
     outgoing: Postings,
     incoming: Postings,
     by_body: Postings,
+    by_line: Postings,
     by_scope: Postings,
     versions: Postings,
+    paths: Vec<u32>,
     code: code::Code,
     logical: u64,
     files: usize,
@@ -291,8 +344,17 @@ impl Pool {
     }
 
     pub fn with_limits(limits: Limits) -> Result<Self> {
-        let epoch = getrandom::u64().map_err(|_| Error::NoEntropy)?;
-        Ok(Self {
+        Ok(Self::empty(
+            limits,
+            getrandom::u64().map_err(|_| Error::NoEntropy)?,
+        ))
+    }
+}
+
+impl<const INDEXED: bool> Pool<INDEXED> {
+    fn empty(limits: Limits, epoch: u64) -> Self {
+        Self {
+            port: None,
             epoch,
             limits,
             start: Instant::now(),
@@ -305,14 +367,16 @@ impl Pool {
             outgoing: HashMap::new(),
             incoming: HashMap::new(),
             by_body: HashMap::new(),
+            by_line: HashMap::new(),
             by_scope: HashMap::new(),
             versions: HashMap::new(),
+            paths: Vec::new(),
             code: code::Code::default(),
             logical: 0,
             files: 0,
             path_gaps: 0,
             posting_words: 0,
-        })
+        }
     }
 
     pub fn epoch(&self) -> u64 {
@@ -333,7 +397,7 @@ impl Pool {
             bodies: self.arena.len(),
             unique_bytes: self.arena.used,
             logical_bytes: self.logical,
-            column_bytes: self.pages.len() * size_of::<Page>(),
+            column_bytes: self.pages.len() * Page::bytes(),
             posting_ids: self.posting_words,
             names: self.words.words.len(),
             files: self.files,
@@ -356,6 +420,7 @@ impl Pool {
             &self.incoming,
             &self.by_scope,
             &self.by_body,
+            &self.by_line,
             &self.versions,
         ]
         .into_iter()
@@ -371,16 +436,13 @@ impl Pool {
             .iter()
             .take(self.len as usize / ROWS)
             .enumerate()
-            .map(|(n, page)| Sealed {
-                page: page.clone(),
-                first: (n * ROWS) as u32 + 1,
-            })
+            .map(|(n, page)| page.sealed((n * ROWS) as u32 + 1))
     }
 
     pub fn batches(&self) -> impl Iterator<Item = Batch<'_>> {
         self.pages.iter().enumerate().map(|(page, p)| {
             let base = page * ROWS;
-            p.batch((self.len as usize - base).min(ROWS), base as u32 + 1)
+            p.batch(base as u32 + 1)
         })
     }
 
@@ -416,40 +478,7 @@ impl Pool {
     pub fn get(&self, id: Id) -> Option<Record<'_>> {
         let r = self.row(self.check(id).ok()?);
         let ty = self.word(r.ty)?;
-        let [x, y, z] = r.data;
-        let link = r.relation.map(|relation| Link {
-            from: self.local(x),
-            to: self.local(y),
-            relation,
-            scope: self.id(z),
-        });
-        let sample = (r.kind == Kind::Sample).then(|| {
-            let bits = u64::from(y) | (u64::from(z) << 32);
-            (
-                self.local(x),
-                match ty {
-                    "i64" => Value::I64(bits as i64),
-                    "f64" => Value::F64(f64::from_bits(bits)),
-                    _ => Value::U64(bits),
-                },
-            )
-        });
-        let range = (link.is_none() && sample.is_none() && x != 0).then_some(RangeInfo {
-            body: x,
-            offset: y,
-            len: z,
-        });
-        Some(Record {
-            id,
-            name: self.word(r.name)?,
-            kind: r.kind,
-            ty,
-            evidence: r.evidence,
-            nanos: r.nanos,
-            link,
-            range,
-            sample,
-        })
+        Some(Record::decode(id, r, self.word(r.name)?, ty))
     }
 
     pub fn bytes(&self, id: Id) -> Option<Bytes> {
@@ -470,14 +499,20 @@ impl Pool {
     fn append(&mut self, mut r: Row) -> Id {
         let i = self.len as usize % ROWS;
         if i == 0 {
-            self.pages.push(Arc::default());
+            self.pages.push(Page::default());
         }
         self.len += 1;
         let n = self.len;
         r.nanos = self.start.elapsed().as_nanos() as u64;
-        Arc::get_mut(self.pages.last_mut().unwrap())
-            .expect("live page is private")
-            .write(i, r);
+        self.pages.last_mut().unwrap().write(r);
+        if INDEXED {
+            self.index(n, r);
+        }
+        self.local(n)
+    }
+
+    #[inline]
+    fn index(&mut self, n: u32, r: Row) {
         self.by_kind[r.kind as usize].push(n);
         self.words.names[r.name as usize].push(n);
         self.words.types[r.ty as usize].push(n);
@@ -487,6 +522,22 @@ impl Pool {
             self.outgoing.entry(r.data[0]).or_default().push(n);
             self.incoming.entry(r.data[1]).or_default().push(n);
             self.posting_words += 3;
+            if rel == Relation::Corresponds {
+                let target = self.row(r.data[1]);
+                if target.kind == Kind::Line {
+                    // A later witness can describe an earlier instruction.
+                    // Keep one ordered origin per spelling, even across builds.
+                    let origins = self.by_line.entry(target.name).or_default();
+                    let origin = r.data[0];
+                    if origins.last().is_none_or(|&n| n < origin) {
+                        origins.push(origin);
+                        self.posting_words += 1;
+                    } else if let Err(i) = origins.binary_search(&origin) {
+                        origins.insert(i, origin);
+                        self.posting_words += 1;
+                    }
+                }
+            }
             if r.data[2] != 0 {
                 self.by_scope.entry(r.data[2]).or_default().push(n);
                 self.posting_words += 1;
@@ -495,7 +546,6 @@ impl Pool {
             self.by_body.entry(r.data[0]).or_default().push(n);
             self.posting_words += 1;
         }
-        self.local(n)
     }
 
     fn record(
@@ -506,8 +556,8 @@ impl Pool {
         data: [u32; 3],
         evidence: Evidence,
     ) -> Id {
-        let name = self.words.bind(name);
-        let ty = self.words.bind(ty);
+        let name = self.words.bind::<INDEXED>(name);
+        let ty = self.words.bind::<INDEXED>(ty);
         self.append(Row {
             kind,
             name,
@@ -655,6 +705,12 @@ impl Pool {
         }
         self.files += usize::from(kind == Kind::File);
         self.path_gaps += usize::from(kind == Kind::Gap);
+        if !INDEXED && prev.is_none() {
+            self.paths.push(name);
+        }
+        if let Some(port) = &mut self.port {
+            port.heads.push(id.number);
+        }
         self.versions.entry(name).or_default().push(id.number);
         self.posting_words += 1;
         Ok(id)
@@ -739,8 +795,8 @@ impl Pool {
             return Err(Error::InvalidRelation);
         }
         self.reserve(1)?;
-        let name = self.words.bind(role);
-        let ty = self.words.bind(relation.as_str());
+        let name = self.words.bind::<INDEXED>(role);
+        let ty = self.words.bind::<INDEXED>(relation.as_str());
         Ok(self.append(Row {
             name,
             ty,
@@ -810,19 +866,26 @@ impl Pool {
         while !src.is_empty() {
             let i = self.len as usize % ROWS;
             if i == 0 {
-                self.pages.push(Arc::default());
+                self.pages.push(Page::default());
             }
             let (chunk, rest) = src.split_at(src.len().min(ROWS - i));
-            Arc::get_mut(self.pages.last_mut().unwrap())
-                .expect("live page is private")
-                .samples(i, s, nanos, chunk, bits);
+            self.pages
+                .last_mut()
+                .unwrap()
+                .samples(s, nanos, chunk, bits);
             self.len += chunk.len() as u32;
             src = rest;
         }
-        self.by_kind[Kind::Sample as usize].extend(first, self.len);
-        self.words.names[s.name as usize].extend(first, self.len);
-        self.words.types[s.ty as usize].extend(first, self.len);
-        self.posting_words += count as usize * 3;
+        if INDEXED {
+            self.index_samples(s.name, s.ty, first, self.len);
+        }
         Ok(Some((self.local(first), self.local(self.len))))
+    }
+
+    fn index_samples(&mut self, name: u32, ty: u32, first: u32, last: u32) {
+        self.by_kind[Kind::Sample as usize].extend(first, last);
+        self.words.names[name as usize].extend(first, last);
+        self.words.types[ty as usize].extend(first, last);
+        self.posting_words += (last - first + 1) as usize * 3;
     }
 }

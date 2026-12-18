@@ -106,6 +106,10 @@ The note said “I still expect 2.” The program printed `10`. The copy wouldn'
 
 We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved revision. Give each reader [only what it can use now](hotskillet/RUNTIME.md#give-another-agent-the-same-context). What happens when we have to take that same evidence away in the middle of a conversation?
 
+## 2026-12-18 · What if the person reading stops?
+
+An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.
+
 ## 2026-12-18 · What could we see then?
 
 I can hand you the exact file I was looking at. Can I also hand you the moment? We tried asking about a file and a compiler action just before we recorded the connection between them. Both were there. The answer to “who used this?” changed one row later.

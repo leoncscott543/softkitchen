@@ -122,16 +122,21 @@ impl Pool {
 
     /// Reopen a recorded prefix. Never substitute the latest state.
     pub fn at(&self, at: Moment) -> Result<Horizon<'_>> {
-        if at.epoch != self.epoch() || at.cut > self.len() {
-            return Err(Error::UnknownMoment);
-        }
-        Ok(Horizon { pool: self, at })
+        self.view().at(at)
     }
 }
 
 impl<'p> Horizon<'p> {
     pub fn moment(self) -> Moment {
         self.at
+    }
+
+    /// Narrow a view without ever seeing past its original cut.
+    pub fn at(self, at: Moment) -> Result<Self> {
+        if at.epoch != self.at.epoch || at.cut > self.at.cut {
+            return Err(Error::UnknownMoment);
+        }
+        Ok(Self { at, ..self })
     }
 
     fn check(self, id: Id) -> Result<u32> {
@@ -201,9 +206,7 @@ impl<'p> Horizon<'p> {
                 Source::run(0..0)
             }
             Select::Since(mark) => {
-                if mark.epoch != self.at.epoch || mark.cut > self.at.cut {
-                    return Err(Error::UnknownMoment);
-                }
+                self.at(mark)?;
                 Source::run(mark.cut..end)
             }
             Select::History(path) => pool

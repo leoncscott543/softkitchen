@@ -39,28 +39,49 @@ def changes(base):
     return set(filter(None, paths))
 
 
+def cargo_files():
+    # The separate lab pins its path dependency in its own lockfile. Ignore a
+    # local, untracked experiment even when it happens to use the same name.
+    lab = git("ls-files", "--", "halo/lab/Cargo.lock").splitlines()
+    return ["Cargo.toml", "Cargo.lock", *lab]
+
+
+def checked_files():
+    files = {}
+    for name in cargo_files():
+        path = Path(name)
+        if not path.is_file() or path.resolve() != path.absolute():
+            raise ValueError(f"Expected a regular file at {name}")
+        files[name] = path.read_bytes()
+    manifest = files["Cargo.toml"].decode()
+    package = tomllib.loads(manifest)["package"]["name"]
+    current = version(manifest)
+    for name, data in files.items():
+        if name.endswith(".lock"):
+            entries = tomllib.loads(data.decode()).get("package", [])
+            local = [p["version"] for p in entries if p["name"] == package and "source" not in p]
+            if local != [number(current)]:
+                raise ValueError(f"{package} in {name} must match {number(current)}")
+    return files, package, current
+
+
 def plan(base, current, paths):
     if current < base:
         raise ValueError("The Halo version went backwards. Update from main first.")
     if current == base and any(map(ships, paths)):
-        raise ValueError("Product changed. Run python scripts/version.py prepare and commit both Cargo files.")
+        raise ValueError("Product changed. Run python scripts/version.py prepare and commit the Cargo files.")
     full = current > base or any(p.startswith((".github/workflows/", "hello-world/", "halo/test_"))
                                  or p in {"scripts/release.py", "scripts/version.py"} for p in paths)
     return full, current > base
 
 
 def prepare(base, paths):
-    manifest = Path("Cargo.toml")
-    lockfile = Path("Cargo.lock")
-    old = manifest.read_bytes()
-    lock = lockfile.read_bytes()
-    current = version(old.decode())
+    files, package, current = checked_files()
     if current < base:
         raise ValueError("Update the branch from main before choosing a version.")
     if current > base or not any(map(ships, paths)):
-        return False
+        return []
     new = number((*base[:2], base[2] + 1))
-    package = tomllib.loads(old.decode())["package"]["name"]
     before = f'name = "{package}"\nversion = "{number(current)}"'.encode()
     after = f'name = "{package}"\nversion = "{new}"'.encode()
 
@@ -71,12 +92,12 @@ def prepare(base, paths):
             raise ValueError("Expected one matching package in each Cargo file")
         return content.replace(pattern, after.replace(b"\n", eol))
 
-    # Validate both inputs before editing either. Leave dependency versions alone.
-    updated, updated_lock = replace(old), replace(lock)
-    manifest.write_bytes(updated)
-    lockfile.write_bytes(updated_lock)
+    # Validate all inputs before editing any. Leave other dependency versions alone.
+    updated = {name: replace(content) for name, content in files.items()}
+    for name, data in updated.items():
+        Path(name).write_bytes(data)
     print(f"Prepared Halo {new}")
-    return True
+    return list(updated)
 
 
 def main():
@@ -88,11 +109,11 @@ def main():
     previous = version(git("show", f"{base}:Cargo.toml"))
     paths = changes(base)
     if args.action == "prepare":
-        if git("status", "--porcelain", "--", "Cargo.toml", "Cargo.lock"):
+        if git("status", "--porcelain", "--", *cargo_files()):
             raise ValueError("Commit your Cargo changes first.")
         prepare(previous, paths)
         return
-    current = version(Path("Cargo.toml").read_text(encoding="utf-8"))
+    _, _, current = checked_files()
     full, release = plan(previous, current, paths)
     # The initial release workflow ships the supervisor's existing manifest version.
     first = not git("ls-tree", "--name-only", base, "--", "scripts/release.py")

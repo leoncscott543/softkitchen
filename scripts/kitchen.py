@@ -241,8 +241,9 @@ def checked_head(branch, previous=None):
         raise ValueError("There are no changes to ship.")
     run("git", "diff", "--check", base, "HEAD")
     before = version.version(git("show", f"{base}:Cargo.toml"))
-    if version.prepare(before, paths):
-        run("git", "commit", "-m", "Prepare the Halo patch release", "--", "Cargo.toml", "Cargo.lock")
+    prepared = version.prepare(before, paths)
+    if prepared:
+        run("git", "commit", "-m", "Prepare the Halo patch release", "--", *prepared)
     head = git("rev-parse", "HEAD").strip()
     check()
     clean()

@@ -1,9 +1,9 @@
 """Drive release and retry paths against an in-memory GitHub, never a real repository."""
 
 import hashlib
-import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -29,7 +29,8 @@ class ReleaseTest(unittest.TestCase):
         self.files = {}
         self.writes = []
         self.interrupt = False
-        self.enterContext(patch.dict(os.environ, GITHUB_RUN_ID="123"))
+        env = SimpleNamespace(environ={"GITHUB_RUN_ID": "123"})
+        self.enterContext(patch.object(release, "os", env))
         self.enterContext(patch.object(release, "api", self.api))
         self.enterContext(patch.object(release.subprocess, "run", self.run_gh))
 
@@ -133,7 +134,7 @@ class ReleaseTest(unittest.TestCase):
                    GITHUB_REF_PROTECTED="true", GITHUB_EVENT_NAME="push")
         for key, invalid in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REF", "refs/tags/v1"),
                              ("GITHUB_REF_PROTECTED", "false"), ("GITHUB_REPOSITORY", "other/fork")):
-            with patch.dict(os.environ, {**env, key: invalid}), self.assertRaises(ValueError):
+            with patch.dict(release.os.environ, {**env, key: invalid}), self.assertRaises(ValueError):
                 release.main()
         self.assertFalse(self.writes)
 

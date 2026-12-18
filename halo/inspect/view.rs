@@ -7,7 +7,8 @@ use std::{fmt::Write, sync::atomic::Ordering};
 pub(super) const HELP: &[&str] = &[
     "Filter   kind=file head    type=c    name=main.c    \"two words\"",
     "         rel=input    from=7    to=8    scope=3    body=1",
-    "         op=mov    after=8 at=24    evidence=derived    series=5",
+    "         op=mov    source=main.c:4    after=8 at=24    series=5",
+    "         evidence=derived    type=member",
     "Kinds    directory file removed gap build action diagnostic",
     "         ir object image section symbol type field line",
     "         operation instruction link data series sample",

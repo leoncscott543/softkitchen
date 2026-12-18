@@ -27,7 +27,7 @@ pub use bytes::{BLOCK, Bytes, Prepared};
 pub use columns::{Batch, ROWS, Sealed};
 use columns::{Page, Row};
 use index::Index;
-pub use query::Query;
+pub use query::{Aggregate, Query};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc, time::Instant};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -276,6 +276,7 @@ pub struct Pool<const INDEXED: bool = true> {
     outgoing: Postings,
     incoming: Postings,
     by_body: Postings,
+    by_line: Postings,
     by_scope: Postings,
     versions: Postings,
     paths: Vec<u32>,
@@ -315,6 +316,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
             outgoing: HashMap::new(),
             incoming: HashMap::new(),
             by_body: HashMap::new(),
+            by_line: HashMap::new(),
             by_scope: HashMap::new(),
             versions: HashMap::new(),
             paths: Vec::new(),
@@ -367,6 +369,7 @@ impl<const INDEXED: bool> Pool<INDEXED> {
             &self.incoming,
             &self.by_scope,
             &self.by_body,
+            &self.by_line,
             &self.versions,
         ]
         .into_iter()
@@ -501,6 +504,22 @@ impl<const INDEXED: bool> Pool<INDEXED> {
             self.outgoing.entry(r.data[0]).or_default().push(n);
             self.incoming.entry(r.data[1]).or_default().push(n);
             self.posting_words += 3;
+            if rel == Relation::Corresponds {
+                let target = self.row(r.data[1]);
+                if target.kind == Kind::Line {
+                    // A later witness can describe an earlier instruction.
+                    // Keep one ordered origin per spelling, even across builds.
+                    let origins = self.by_line.entry(target.name).or_default();
+                    let origin = r.data[0];
+                    if origins.last().is_none_or(|&n| n < origin) {
+                        origins.push(origin);
+                        self.posting_words += 1;
+                    } else if let Err(i) = origins.binary_search(&origin) {
+                        origins.insert(i, origin);
+                        self.posting_words += 1;
+                    }
+                }
+            }
             if r.data[2] != 0 {
                 self.by_scope.entry(r.data[2]).or_default().push(n);
                 self.posting_words += 1;

@@ -238,6 +238,18 @@ int main(void) {{
     session.ask("count kind=object", "2 matches through");
     session.ask("count kind=operation name=fiction", "0 matches through");
     session.ask("count kind=operation name=answer", "1 matches through");
+    session.ask(
+        r#"count kind=field name=value source="build/answer file.h:1""#,
+        "1 matches through",
+    );
+    session.ask(
+        "count kind=operation source=main.c:7 name=answer",
+        "1 matches through",
+    );
+    session.ask(
+        "measure kind=operation source=main.c:7 name=answer",
+        "1 rows",
+    );
     let member = session.ask("find kind=field name=value", "member");
     let field = member.split_whitespace().next().unwrap();
     let link = session.ask(&format!("show {field}"), "llvm-debug");

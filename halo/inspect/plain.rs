@@ -8,7 +8,7 @@ use std::{
 };
 
 const CHUNK: usize = 512;
-const COMMANDS: &str = "find FILTER | count FILTER | watch FILTER | show ID [OFFSET] | diff ID ID | pause | live | stats | q";
+const COMMANDS: &str = "find FILTER | count FILTER | measure FILTER | watch FILTER | show ID [OFFSET] | diff ID ID | pause | live | stats | q";
 
 fn answer(
     feed: &Feed,
@@ -60,7 +60,7 @@ fn answer(
                 lines.push(text);
             }
         }
-        "find" | "count" | "watch" => {
+        "find" | "count" | "measure" | "watch" => {
             let mut q = Query::parse(term)?;
             if verb == "watch" {
                 *filter = q;
@@ -69,6 +69,19 @@ fn answer(
                 lines.push("watching from start".into());
             } else {
                 q.at = Some(q.at.unwrap_or(cut).min(cut));
+                if verb == "measure" {
+                    let a = p.aggregate(&q);
+                    let span = a
+                        .last_nanos
+                        .zip(a.first_nanos)
+                        .map_or(0, |(hi, lo)| hi - lo);
+                    return Ok(format!(
+                        "{} rows   {} B in ranges   {span} ns between first and last   through #{}",
+                        a.rows,
+                        a.bytes,
+                        q.at.unwrap()
+                    ));
+                }
                 let n = p.count(&q);
                 if verb == "find" {
                     lines.extend(p.select(&q).take(32).map(|id| view::stream(p, id)));
@@ -84,15 +97,11 @@ fn answer(
     Ok(lines.join("\n"))
 }
 
-// Advance over non-matches too. Never hold the reader lock while writing to a slow terminal.
+// Advance over non-matches too. Output can block only this reader.
 fn next(p: &Pool, q: &Query, cursor: &mut u32) -> String {
     let end = p.len().min(cursor.saturating_add(CHUNK as u32));
-    let q = Query {
-        after: (*cursor).max(q.after),
-        ..q.clone()
-    };
     let mut text = String::new();
-    for id in p.select_through(&q, end).rev() {
+    for id in p.arrivals(q, *cursor, end) {
         text.push_str(&view::stream(p, id));
         text.push('\n');
     }

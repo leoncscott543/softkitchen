@@ -48,8 +48,12 @@ impl Screen {
             list.push("  STREAM     KIND          SUBJECT".into());
             list.push(String::new());
             top = self.position.saturating_sub(slots - 1);
-            let query = self.selection();
-            let ids: Vec<_> = p.select(&query).skip(top).take(slots + 1).collect();
+
+            let ids: Vec<_> = p
+                .select_at(&self.query, self.cut(p))
+                .skip(top)
+                .take(slots + 1)
+                .collect();
             more = ids.len() > slots;
             if ids.is_empty() {
                 list.push("  No matches. Esc clears the filter.".into());

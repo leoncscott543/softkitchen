@@ -502,3 +502,130 @@ fn new_contiguous_buffers_are_adopted_and_partial_revisions_keep_only_the_delta(
     assert_eq!(Arc::strong_count(&repeated), 1);
     Ok(())
 }
+
+#[test]
+fn source_joins_wait_for_the_first_witness_at_each_cut() -> Result<()> {
+    let mut p = Pool::new()?;
+    let f = p.put("dinner.c", "c", b"a + b")?;
+    let line = p.span(f, 0..5, Kind::Line, "dinner.c:1", "source")?;
+    let image = p.add(
+        Kind::Image,
+        "bin",
+        "x86",
+        Some(&[0x90; 8]),
+        Evidence::Observed,
+    )?;
+    let mut ops = Vec::new();
+    for i in 0..3 {
+        ops.push(p.instruction(image, i as u64, i..i + 1, "nop", "x86")?);
+    }
+    let late_cut = p.len();
+    // A type with the same name must never serve as a line.
+    let other = p.add(Kind::Type, "dinner.c:1", "basic", None, Evidence::Derived)?;
+    p.connect(
+        ops[1],
+        Relation::Corresponds,
+        other,
+        "type",
+        Some(image),
+        Evidence::Derived,
+    )?;
+    let first = p.connect(
+        ops[2],
+        Relation::Corresponds,
+        line,
+        "dwarf",
+        Some(image),
+        Evidence::Derived,
+    )?;
+    p.connect(
+        ops[0],
+        Relation::Corresponds,
+        line,
+        "dwarf",
+        Some(image),
+        Evidence::Derived,
+    )?;
+    p.connect(
+        ops[2],
+        Relation::Corresponds,
+        line,
+        "dwarf",
+        Some(image),
+        Evidence::Derived,
+    )?;
+    let mut q = Query::parse("op=nop type=x86 source=dinner.c:1").unwrap();
+    assert_eq!(p.select(&q).collect::<Vec<_>>(), [ops[2], ops[0]]);
+    assert_eq!(
+        p.select_at(&q, first.number()).collect::<Vec<_>>(),
+        [ops[2]]
+    );
+    assert_eq!(
+        p.arrivals(&q, late_cut, p.len()).collect::<Vec<_>>(),
+        [ops[2], ops[0]]
+    );
+    assert_eq!(p.arrivals(&q, 0, late_cut).count(), 0);
+    assert_eq!(
+        p.arrivals(&q, first.number(), p.len()).collect::<Vec<_>>(),
+        [ops[0]]
+    );
+    assert_eq!(p.aggregate(&q).bytes, 2);
+    q.at = Some(late_cut);
+    assert_eq!(p.count(&q), 0);
+    assert_eq!(p.arrivals(&q, 0, p.len()).count(), 0);
+    q.at = None;
+    q.after = ops[0].number();
+    assert_eq!(p.count(&q), 1);
+    q.name = Some("never seen".into());
+    assert_eq!(p.arrivals(&q, 0, p.len()).count(), 0);
+    Ok(())
+}
+
+#[test]
+fn dense_and_scattered_aggregates_match_their_ranges() -> Result<()> {
+    let mut p = Pool::new()?;
+    let s = p.series("probe", Value::U64(0))?;
+    p.push_batch(s, Samples::U64(&vec![u64::MAX; ROWS * 2]))?;
+    for i in 0..ROWS + 8 {
+        p.put(&format!("name{i}"), "copy", b"abc")?;
+    }
+    let end = p.len();
+    p.put("name4", "c", b"defg")?;
+    p.remove("name0")?;
+    for text in [
+        "",
+        "kind=sample name=probe type=u64",
+        "type=copy kind=file",
+        "kind=file head",
+        "kind=file type=u64",
+        "series=1",
+        "kind=link",
+        "kind=file name=name4",
+        "type=copy evidence=observed",
+    ] {
+        for cut in [0, 4, 1030, end, p.len()] {
+            let q = Query {
+                at: Some(cut),
+                after: cut / 4,
+                ..Query::parse(text).unwrap()
+            };
+            let mut expected = Aggregate::default();
+            for n in q.after + 1..=cut {
+                let r = p.get(p.id(n).unwrap()).unwrap();
+                if q.kind.is_none_or(|kind| kind == r.kind)
+                    && q.ty.as_ref().is_none_or(|ty| ty == r.ty)
+                    && q.name.as_ref().is_none_or(|name| name == r.name)
+                    && q.evidence.is_none_or(|e| e == r.evidence)
+                    && q.series
+                        .is_none_or(|v| r.sample.is_some_and(|(id, _)| id.number() == v))
+                    && (!q.head || p.head_at(r.name, cut) == Some(r.id))
+                {
+                    expected.include(r.nanos, r.range.map_or(0, |r| u64::from(r.len)));
+                }
+            }
+            assert_eq!(p.aggregate(&q), expected, "{text} at {cut}");
+            assert_eq!(p.count(&q), expected.rows, "{text} at {cut}");
+        }
+    }
+    Ok(())
+}

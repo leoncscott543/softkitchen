@@ -189,6 +189,38 @@ impl Storage {
     }
 }
 
+/// Scalar projections common to live and frozen pages. Relation 0 means absent.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum Field {
+    Kind,
+    Evidence,
+    Relation,
+    Name,
+    Type,
+    X,
+    Y,
+    Z,
+    Nanos,
+}
+
+impl Batch<'_> {
+    #[inline]
+    pub(super) fn value(&self, field: Field, i: usize) -> u64 {
+        match field {
+            Field::Kind => self.kinds[i] as u64,
+            Field::Evidence => self.evidence[i] as u64,
+            Field::Relation => self.relations[i].map_or(0, |r| r as u64 + 1),
+            Field::Name => self.names[i].into(),
+            Field::Type => self.types[i].into(),
+            Field::X => self.x[i].into(),
+            Field::Y => self.y[i].into(),
+            Field::Z => self.z[i].into(),
+            Field::Nanos => self.nanos[i],
+        }
+    }
+}
+
 /// A borrowed prefix of one page. Name and type columns use the pool's dictionary.
 /// The payload layout depends on kind. See `Pool::get` for the decoded form.
 pub struct Batch<'a> {

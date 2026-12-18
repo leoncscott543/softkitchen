@@ -60,6 +60,8 @@ In the second command, try the following lines on standard input. Pick numbers f
 
 ```text
 count kind=file head
+find source=main.c:4
+measure kind=instruction source=main.c:4
 find "two words"
 show main.c 4
 pause
@@ -73,6 +75,8 @@ stats
 q
 ```
 
+`measure` counts matching rows, sums the lengths of their byte ranges and shows the time between the first and last observations. Overlapping views contribute separately. `source=main.c:4` follows a direct correspondence to that exact line name. It includes older builds. A live match arrives with its first witness. A held query cannot use a link from the future.
+
 `find` returns up to 32 newest matches and the total. `watch` replays the selected stream from the start. `show` accepts a path, ID or address plus an optional decimal byte offset. `stats` describes the living pool. While paused, inspection and searches stay within the held prefix. A query against a live stream can gain later observations.
 
 | Question | Selection |
@@ -82,6 +86,7 @@ q
 | What changed in an interval? | `after=120 at=240` |
 | Which paths still lack a readable observation? | `kind=gap head` |
 | Which rows share a name or type? | `name="a directory/file.c"`, `type=rust` |
+| What did the compiler map to this line? | `source="build/answer file.h:1" kind=field` |
 | Where did we decode a move? | `op=mov type=x86_64` |
 | Which views share a backing body? | `body=7` |
 | Who used a record or supplied an input? | `from=12`, `to=35 rel=input` |

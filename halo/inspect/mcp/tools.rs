@@ -1,9 +1,7 @@
-//! The two tool signatures. Decode into Core types before borrowing the pool.
-//! Copy only page metadata. A byte read takes a lease and encodes it later.
+//! The two tool signatures. Decode into Core types before reading a moment.
+//! Copy only page metadata and the requested byte window.
 
-use halo_core::{
-    Bytes, Evidence, Horizon, Id, Kind, Moment, Record, Relation, Select, Value as Scalar,
-};
+use halo_core::{Evidence, Horizon, Id, Kind, Moment, Record, Relation, Select, Value as Scalar};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema, schema_for};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use serde_json::{Value, json};
@@ -262,17 +260,13 @@ pub(super) struct Reading {
     at: At,
     record: Row,
     offset: u32,
-    #[schemars(with = "Option<Data>")]
-    data: Option<Chunk>,
+    data: Option<Data>,
     next: Option<u32>,
 }
 
-// Materialize only the requested slice, when encoding the reply.
-struct Chunk(Bytes);
-
-impl Serialize for Chunk {
-    fn serialize<S: Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
-        match String::from_utf8(self.0.to_vec()) {
+impl Data {
+    fn encode(bytes: Vec<u8>) -> Self {
+        match String::from_utf8(bytes) {
             Ok(text) => Data::Text(text),
             Err(e) => {
                 let mut hex = String::with_capacity(e.as_bytes().len() * 2);
@@ -282,7 +276,6 @@ impl Serialize for Chunk {
                 Data::Hex(hex)
             }
         }
-        .serialize(out)
     }
 }
 
@@ -347,7 +340,7 @@ impl Tool for Read {
             at: At(v.moment()),
             record: row(v, record)?,
             offset: self.offset,
-            data: bytes.map(Chunk),
+            data: bytes.map(|b| Data::encode(b.to_vec())),
             next: (end < length).then_some(end),
         })
     }

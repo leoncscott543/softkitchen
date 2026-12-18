@@ -36,27 +36,27 @@ fn failed(e: impl std::fmt::Display) -> Value {
     json!({"content":[{"type":"text","text":e.to_string()}],"isError":true})
 }
 
-struct Input<'a> {
-    feed: &'a Feed,
-    index: &'a mut Reader,
+pub(super) enum Input<'a> {
+    Live(&'a Feed, &'a mut Reader),
+    Saved(Horizon<'a>),
 }
 
 impl Input<'_> {
-    fn stopped(&self) -> bool {
-        self.feed.stopping() || self.feed.done.load(Ordering::Acquire)
-    }
-
     // Discovery works immediately. Wait for the opening scan only when
     // someone asks for data. All queries run on the reader's own index.
     fn view(&mut self) -> Result<Horizon<'_>, &'static str> {
-        while !self.feed.indexed.load(Ordering::Acquire) {
-            if self.stopped() {
+        let (feed, index) = match self {
+            Self::Saved(view) => return Ok(*view),
+            Self::Live(feed, index) => (feed, index),
+        };
+        while !feed.indexed.load(Ordering::Acquire) {
+            if feed.stopping() || feed.done.load(Ordering::Acquire) {
                 return Err("initial scan interrupted");
             }
             thread::park_timeout(Duration::from_millis(100));
         }
-        self.index.advance(usize::MAX);
-        Ok(self.index.pool().view())
+        index.advance(usize::MAX);
+        Ok(index.pool().view())
     }
 }
 
@@ -200,16 +200,24 @@ fn receive(input: &mut impl BufRead, send: mpsc::SyncSender<Vec<u8>>) -> io::Res
     Ok(())
 }
 
-pub(super) fn run(feed: &Feed, index: &mut Reader) -> io::Result<()> {
-    let mut input = Input { feed, index };
+pub(super) fn run(mut input: Input<'_>) -> io::Result<()> {
     // A blocked stdin must not prevent a stop signal or producer failure.
     let (send, receive_lines) = mpsc::sync_channel(4);
     thread::spawn(move || receive(&mut io::stdin().lock(), send));
     let mut session = Session::default();
     let mut output = io::stdout().lock();
-    while !input.stopped() {
-        input.index.advance(256);
-        match receive_lines.recv_timeout(Duration::from_millis(100)) {
+    loop {
+        let line = match &mut input {
+            Input::Live(feed, index) => {
+                if feed.stopping() || feed.done.load(Ordering::Acquire) {
+                    break;
+                }
+                index.advance(256);
+                receive_lines.recv_timeout(Duration::from_millis(100))
+            }
+            Input::Saved(_) => receive_lines.recv().map_err(Into::into),
+        };
+        match line {
             Ok(line) => {
                 if let Some(response) = session.reply(&mut input, &line) {
                     serde_json::to_writer(&mut output, &response)?;

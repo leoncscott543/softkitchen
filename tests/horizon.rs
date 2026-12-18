@@ -1,4 +1,7 @@
-use halo_core::{Error, Evidence, Id, Kind, Limits, Moment, Pool, ROWS, Relation, Result, Select};
+use halo_core::{
+    BLOCK, Contents, Error, Evidence, Frozen, Id, Kind, Limits, Moment, Pool, ROWS, Relation,
+    Result, Select,
+};
 
 #[test]
 fn earlier_bytes_survive_a_rejected_save_a_gap_and_an_undo() -> Result<()> {
@@ -10,7 +13,9 @@ fn earlier_bytes_survive_a_rejected_save_a_gap_and_an_undo() -> Result<()> {
     let old = p.put("main.c", "c", b"1+1")?;
     let twin = p.put("copy.c", "c", b"1+1")?;
     let held = p.moment();
-    let lease = p.view().bytes(old)?.unwrap();
+    let Some(Contents::Live(lease)) = p.view().bytes(old)? else {
+        panic!("missing live lease")
+    };
     assert_eq!(p.put("main.c", "c", b"too large"), Err(Error::PayloadLimit));
     assert_eq!(p.moment(), held);
     let edited = p.put("main.c", "c", b"9+1")?;
@@ -57,7 +62,7 @@ fn earlier_bytes_survive_a_rejected_save_a_gap_and_an_undo() -> Result<()> {
         live.query(Select::Since(held))?.next_back().unwrap().id,
         edited
     );
-    assert_eq!(live.bytes(undo)?.unwrap().body_hash(), lease.body_hash());
+    assert_eq!(p.bytes(undo).unwrap().body_hash(), lease.body_hash());
     drop(p);
     assert_eq!(lease.to_vec(), b"1+1");
     Ok(())
@@ -197,6 +202,84 @@ fn pages_agree_with_a_fresh_scan_at_the_original_cut() -> Result<()> {
 }
 
 #[test]
+fn saved_and_live_moments_agree_across_blocks_pages_and_late_links() -> Result<()> {
+    use halo_core::{Samples, Value};
+    let mut p = Pool::new()?;
+    let mut body = vec![1; BLOCK + 3];
+    body[BLOCK] = 0xab;
+    let file = p.put("a", "c", &body)?;
+    let build = p.add(Kind::Build, "build", "c", None, Evidence::Observed)?;
+    let action = p.add(Kind::Action, "a", "cc", None, Evidence::Declared)?;
+    let early = p.moment();
+    p.connect(
+        file,
+        Relation::Input,
+        action,
+        "a",
+        Some(build),
+        Evidence::Observed,
+    )?;
+    let s = p.series("a", Value::U64(0))?;
+    p.push_batch(s, Samples::U64(&[1; ROWS]))?;
+    p.put("b", "c", b"")?;
+    let image = p.add(Kind::Image, "a", "x86", Some(&body), Evidence::Observed)?;
+    let code = p.instruction(image, 1024, BLOCK - 1..BLOCK + 1, "op", "x86")?;
+    let before = p.moment();
+    let missing = p.missing("a", "file changing")?;
+    let gap = p.moment();
+    p.remove("a")?;
+    p.put("a", "c", b"restored")?;
+    let mut data = Vec::new();
+    p.freeze(&mut data).unwrap();
+    let saved = Frozen::open(&data).unwrap();
+    assert_eq!(p.moment(), saved.moment());
+    for at in [early, before, gap, p.moment()] {
+        let live = p.at(at)?;
+        let held = saved.at(at)?;
+        assert_eq!(live.head("a").unwrap().id, held.head("a").unwrap().id);
+        assert!(held.head("absent").is_none());
+        for sel in [
+            Select::State,
+            Select::History("a"),
+            Select::History("absent"),
+            Select::Timeline,
+            Select::Since(early),
+            Select::Kind(Kind::Sample),
+            Select::Relation(Relation::Input),
+            Select::From(file),
+            Select::To(action),
+            Select::Scope(build),
+        ] {
+            for cursor in [None, p.id(at.cut()), Some(file)] {
+                let ids = |v: halo_core::Horizon<'_>| -> Result<Vec<_>> {
+                    Ok(v.query_before(sel, cursor)?.map(|r| r.id).collect())
+                };
+                assert_eq!(ids(live)?, ids(held)?, "{sel:?} at {at}, before {cursor:?}");
+            }
+        }
+    }
+    let old = saved.at(early)?;
+    assert!(old.at(before).is_err());
+    assert!(old.read(code).is_err());
+    assert!(old.query(Select::From(code)).is_err());
+    assert!(old.query_before(Select::State, Some(code)).is_err());
+    assert!(saved.at(Pool::new()?.moment()).is_err());
+    assert_eq!(saved.view().location(code)?, Some((image, 1024)));
+    let b = saved.view().bytes(code)?.unwrap();
+    assert_eq!(b.to_vec(), [1, 0xab]);
+    assert_eq!(b.bit(15), Some(true));
+    assert_eq!(b.bit(16), None);
+    let bytes = old.bytes(file)?.unwrap();
+    assert_eq!(
+        bytes.slice(BLOCK - 1..BLOCK + 1).unwrap().to_vec(),
+        b.to_vec()
+    );
+    assert!(bytes.slice(0..body.len() + 1).is_none());
+    assert!(saved.at(gap)?.bytes(missing)?.is_none());
+    Ok(())
+}
+
+#[test]
 #[ignore = "CPU measurement. Use --release --ignored --nocapture"]
 fn read_budget() -> Result<()> {
     use halo_core::{Samples, Value};
@@ -227,7 +310,7 @@ fn read_budget() -> Result<()> {
             start.elapsed().as_nanos() as f64 / 1e6
         );
     }
-    for (sel, runs) in [(Select::Timeline, 100_000), (Select::State, 20)] {
+    for (sel, runs) in [(Select::Timeline, 100_000), (Select::State, 100_000)] {
         let start = Instant::now();
         for _ in 0..runs {
             let sum = v

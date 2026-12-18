@@ -31,7 +31,7 @@ use bytes::Arena;
 pub use bytes::{BLOCK, Bytes, Prepared};
 pub use columns::{Batch, ROWS, Sealed};
 use columns::{Page, Row};
-pub use horizon::{Horizon, Moment, Select};
+pub use horizon::{Contents, Horizon, Moment, Select};
 use index::Index;
 pub use query::{Aggregate, Query};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc, time::Instant};

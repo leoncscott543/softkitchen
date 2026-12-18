@@ -80,13 +80,8 @@ class TerminalTest(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(set(self.project.iterdir()), {source, private, attachments, guide})
 
-    def test_core_mcp_keeps_the_same_moment_across_an_edit(self):
-        source = self.project / "main.c"
-        source.write_bytes(b"1+1")
-        (self.project / ".env.local").write_bytes(b"excluded")
-        (self.project / "empty").touch()
-        (self.project / "binary").write_bytes(b"\xff\x00\x02")
-        self.start_watch("--mcp", self.project)
+    def start_mcp(self, *args):
+        self.start_watch("--mcp", *args)
         request_id = 0
 
         def request(method, **params):
@@ -112,6 +107,38 @@ class TerminalTest(unittest.TestCase):
         tools = request("tools/list")["tools"]
         self.assertEqual([t["name"] for t in tools], ["halo_query", "halo_read"])
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+        return tool
+
+    def test_core_mcp_reopens_the_same_evidence_in_another_process(self):
+        source = self.project / "main.c"
+        source.write_bytes(b"1+1")
+        image = self.root / "dinner.core.halo"
+        save = self.run_cli("--core", "--once", "--save", image, self.project)
+        self.assertEqual(save.returncode, 0, save.stderr)
+        tool = self.start_mcp("--open", image)
+        old = tool("halo_read", path="main.c")
+        self.assertEqual(old["data"], {"text": "1+1"})
+        self.stop_watch()
+        source.write_bytes(b"9+1")
+        tool = self.start_mcp("--open", image)
+        row = tool("halo_query", select={"history": "main.c"}, at=old["at"])["records"]
+        self.assertEqual(row, [old["record"]])
+        self.assertEqual(tool("halo_read", id=row[0]["id"], at=old["at"]), old)
+        self.stop_watch()
+        image.write_bytes(image.read_bytes()[:-1])
+        for args in [("--open", image), ("--open", image, "--build"), ("--once", self.project),
+                     ("--plain", self.project), (self.project, "--exec", "refuse"), ()]:
+            bad = self.run_cli("--mcp", *args, input="")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertEqual(bad.stdout, "")
+
+    def test_core_mcp_keeps_the_same_moment_across_an_edit(self):
+        source = self.project / "main.c"
+        source.write_bytes(b"1+1")
+        (self.project / ".env.local").write_bytes(b"excluded")
+        (self.project / "empty").touch()
+        (self.project / "binary").write_bytes(b"\xff\x00\x02")
+        tool = self.start_mcp(self.project)
         first = tool("halo_query", select="state", limit=1)
         at = first["at"]
         original = tool("halo_read", path="main.c", at=at)

@@ -115,3 +115,5 @@ An open terminal can be slower than the project it watches. We held a slice of t
 I can hand you the exact file I was looking at. Can I also hand you the moment? We tried asking about a file and a compiler action just before we recorded the connection between them. Both were there. The answer to “who used this?” changed one row later.
 
 Give a person and an agent [the same typed way to look](halo/ARCHITECTURE.md#reading-at-the-event-horizon). Keep the file, the moment and the connection distinct. How much of that moment could we still open after closing the project?
+
+We saved a Core image, closed the reader and edited the file. A second process could still use the first reader's bookmark and ID to find the original bytes. That makes a useful handoff. Opening the folder afresh gives us a new history.

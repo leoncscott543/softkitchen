@@ -190,7 +190,9 @@ A trace can show what a person did. An agent can suggest why. When a person choo
 
 Start with a typed [Core reader](core/horizon.rs). An `Id` names one observation. A `Moment` names a session and the last row we can see. Keep the moment across edits. Open a `Horizon` at that moment to read the path state, the timeline and the links that existed then. The two ends of a link can both be visible before we learn how they relate.
 
-A reader borrows the existing indexes. A page cursor moves through the answer while the moment stays put. Project bytes are separate leases. A missing observation, a removal and an observed empty file give different answers. This first bookmark covers one in-memory pool. It cannot reach into another session or recover a change the observer missed.
+Live reads use the reader's own indexes. A saved [Core image](core/frozen/README.md) keeps the same IDs and cuts and lends its bytes directly. A page cursor moves through the answer while the moment stays put. A missing observation, a removal and an observed empty file give different answers. Opening the folder again starts a different session. No bookmark can recover a change the observer missed.
+
+The [stdio adapter](inspect/mcp/mod.rs) maps two tools, `halo_query` and `halo_read`, to that same reader. The person starting Halo chooses the folder or image and whether to compile trusted inputs. A tool can follow existing evidence. It has no command to choose another root or start a build.
 
 ### 5. Design memory around the work
 

@@ -5,7 +5,7 @@ use super::{
     codec::{NEXT, Page},
     u32_at,
 };
-use crate::{Aggregate, Query, query::Keys};
+use crate::{Aggregate, Query, Record, Select, query::Keys};
 use std::ops::Range;
 
 // Two bits say which parities qualify throughout a whole page.
@@ -44,6 +44,73 @@ impl<'a> Frozen<'a> {
         }
         let key = u32_at(self.keys, i);
         (self.word(key)? == s).then_some(key)
+    }
+
+    // Resolve the path immediately. A cursor limits emitted IDs, while the
+    // successor column still answers which versions were current at the cut.
+    pub(crate) fn records(
+        &self,
+        select: Select<'_>,
+        cut: u32,
+        end: u32,
+    ) -> impl DoubleEndedIterator<Item = Record<'a>> + use<'a> {
+        let image = *self;
+        let mut lo = 0;
+        let mut hi = end as usize;
+        let state = select == Select::State;
+        let field = match select {
+            Select::Timeline | Select::State => None,
+            Select::Since(m) => {
+                lo = m.cut() as usize;
+                None
+            }
+            Select::History(path) => {
+                let key = self.key(path);
+                if key.is_none() {
+                    hi = 0;
+                }
+                key.map(|k| (Field::Name, u64::from(k)))
+            }
+            Select::Kind(k) => Some((Field::Kind, k as u64)),
+            Select::Relation(r) => Some((Field::Relation, r as u64 + 1)),
+            Select::From(id) => Some((Field::X, u64::from(id.number()))),
+            Select::To(id) => Some((Field::Y, u64::from(id.number()))),
+            Select::Scope(id) => Some((Field::Z, u64::from(id.number()))),
+        };
+        (lo / ROWS..hi.div_ceil(ROWS))
+            .flat_map(move |index| {
+                let page = image.page(index);
+                let base = index * ROWS;
+                let mut rows = lo.saturating_sub(base)..(hi - base).min(ROWS);
+                if field.is_some_and(|(f, w)| !page.0[f as usize].admits(w, image.page_len(index)))
+                {
+                    rows.end = 0;
+                }
+                rows.filter_map(move |i| {
+                    if let Some((f, w)) = field {
+                        if page.at(f, i) != w {
+                            return None;
+                        }
+                        // Other row kinds reuse X, Y and Z for samples or ranges.
+                        match f {
+                            Field::X | Field::Y | Field::Z
+                                if page.at(Field::Kind, i) != Kind::Link as u64 =>
+                            {
+                                return None;
+                            }
+                            Field::Name if page.0[NEXT].value(i) == 0 => return None,
+                            _ => {}
+                        }
+                    } else if state {
+                        let next = page.0[NEXT].value(i);
+                        if next != 1 && next <= u64::from(cut) {
+                            return None;
+                        }
+                    }
+                    image.decode(image.id((base + i) as u32 + 1)?, &page, i)
+                })
+            })
+            .rev()
     }
 
     fn plan<'q>(&self, q: &'q Query) -> Scan<'q, 'a> {

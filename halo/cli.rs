@@ -22,6 +22,7 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
   halo --core --open FILE [--query FILTER]
                                         Inspect a frozen Core image without a build
   halo --mcp [--build] DIR              Share read-only Core queries over stdio
+  halo --mcp --open FILE.core.halo      Query a saved moment over stdio
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -112,11 +113,13 @@ impl Options {
         if opts.inspect.mcp
             && (opts.root.is_none()
                 || opts.once
-                || opts.inspect.open
+                || opts.inspect.save.is_some()
                 || opts.inspect.plain
                 || !opts.inspect.filter.is_empty())
         {
-            return Err("Use --mcp DIR, optionally with --build for a trusted project.".into());
+            return Err(
+                "Use --mcp DIR, --mcp --build TRUSTED_DIR or --mcp --open FILE.core.halo.".into(),
+            );
         }
         if !opts.core && opts.inspect != inspect::Options::default() {
             return Err("Use --core with --query, --build, --save, --open or --plain.".into());

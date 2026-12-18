@@ -15,7 +15,9 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[4]
 FEATURES = {
-    "core": ("core_inspects_source_without_running_it", "core_mcp_keeps_the_same_moment_across_an_edit"),
+    "core": ("core_inspects_source_without_running_it",
+             "core_mcp_keeps_the_same_moment_across_an_edit",
+             "core_mcp_reopens_the_same_evidence_in_another_process"),
     "launch": ("existing_hello_world", "explicit_command_preserves_arguments_stdin_and_status",
                "once_and_custom_watch_do_not_capture"),
     "watch": ("failed_check_keeps_live_product_and_accepts_next_save",

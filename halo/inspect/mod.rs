@@ -116,7 +116,14 @@ impl Feed {
 pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String> {
     if opts.open {
         let filter = Query::parse(&opts.filter)?;
-        archive::open(&root, &filter).map_err(|e| e.to_string())?;
+        archive::open(&root, |image, mode| {
+            if opts.mcp {
+                mcp::run(mcp::Input::Saved(image.view()))
+            } else {
+                archive::stream(image, &filter, mode)
+            }
+        })
+        .map_err(|e| e.to_string())?;
         return Ok(ExitCode::SUCCESS);
     }
     if !root.is_dir() {
@@ -152,7 +159,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
             built?
         });
         let display = if opts.mcp {
-            mcp::run(&feed, &mut index)
+            mcp::run(mcp::Input::Live(&feed, &mut index))
         } else if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {

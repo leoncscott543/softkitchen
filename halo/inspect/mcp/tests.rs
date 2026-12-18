@@ -9,10 +9,7 @@ fn ready() -> (Feed, Reader) {
 #[test]
 fn discovery_and_initialization_are_independent() {
     let (feed, mut index) = ready();
-    let mut input = Input {
-        feed: &feed,
-        index: &mut index,
-    };
+    let mut input = Input::Live(&feed, &mut index);
     let mut session = Session::New;
     let mut send = |id: Option<&str>, method: &str, params: Value| {
         let mut message = json!({"jsonrpc":"2.0","method":method,"params":params});
@@ -57,10 +54,7 @@ fn discovery_and_initialization_are_independent() {
 #[test]
 fn invalid_inputs_never_fall_back_to_live_or_another_session() {
     let (feed, mut index) = ready();
-    let mut input = Input {
-        feed: &feed,
-        index: &mut index,
-    };
+    let mut input = Input::Live(&feed, &mut index);
     let id = feed
         .pool
         .write()
@@ -108,10 +102,7 @@ fn oversized_or_malformed_input_cannot_consume_the_next_message() {
     let (send, lines) = mpsc::sync_channel(3);
     receive(&mut wire.as_slice(), send).unwrap();
     let (feed, mut index) = ready();
-    let mut input = Input {
-        feed: &feed,
-        index: &mut index,
-    };
+    let mut input = Input::Live(&feed, &mut index);
     let mut server = Session::Ready;
     let replies: Vec<_> = lines
         .iter()

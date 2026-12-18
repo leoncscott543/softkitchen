@@ -57,15 +57,18 @@ pub(super) fn assembly(p: &Pool, row: Record<'_>, address: u64) -> String {
     let Some(body) = p.bytes(row.id) else {
         return clean(row.name);
     };
-    let mut raw = [0u8; 15];
-    if body.len() > raw.len() {
+    if body.len() > 15 {
         return clean(row.name);
     }
-    for (dest, b) in raw.iter_mut().zip(body.chunks().flatten()) {
-        *dest = *b;
-    }
+    let mut split = [0u8; 15];
+    let raw = body.contiguous().unwrap_or_else(|| {
+        for (dest, b) in split.iter_mut().zip(body.chunks().flatten()) {
+            *dest = *b;
+        }
+        &split[..body.len()]
+    });
     let bits = if row.ty == "x86_64" { 64 } else { 32 };
-    let insn = Decoder::with_ip(bits, &raw[..body.len()], address, DecoderOptions::NONE).decode();
+    let insn = Decoder::with_ip(bits, raw, address, DecoderOptions::NONE).decode();
     let mut text = String::new();
     FORMAT.with_borrow_mut(|f| f.format(&insn, &mut text));
     text
@@ -145,8 +148,8 @@ pub(super) fn describe(p: &Pool, id: Id, offset: usize, width: usize) -> Vec<Str
         if let Some(byte) = b.byte(pos) {
             let preview = b
                 .slice(pos..n.min(pos.saturating_add(width.clamp(1, 256))))
-                .unwrap()
-                .to_vec();
+                .unwrap();
+            let preview = preview.as_slice();
             lines.push(format!("+{pos:<7}  0x{byte:02x}   {byte:08b}   {byte}"));
             let mut hex = String::new();
             for v in preview.iter().take(16) {

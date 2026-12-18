@@ -450,3 +450,55 @@ fn paging_does_not_move_the_head_cut() -> Result<()> {
     assert_eq!(p.select_through(&old, cut).collect::<Vec<_>>(), [first]);
     Ok(())
 }
+
+#[test]
+fn new_contiguous_buffers_are_adopted_and_partial_revisions_keep_only_the_delta() -> Result<()> {
+    use std::{borrow::Cow, sync::Arc};
+    let mut p = Pool::new()?;
+    let mut raw = vec![7u8; BLOCK + 1];
+    raw[BLOCK] = 9;
+    let old = Arc::new(raw);
+    let first = p.put_prepared("first", "test", Prepared::shared(&old)?)?;
+    let bytes = p.bytes(first).unwrap();
+    assert_eq!(bytes.contiguous().unwrap().as_ptr(), old.as_ptr());
+    let tail = bytes.slice(BLOCK - 1..BLOCK + 1).unwrap();
+    assert_eq!(
+        tail.contiguous().unwrap().as_ptr(),
+        old[BLOCK - 1..].as_ptr()
+    );
+    assert!(matches!(tail.as_slice(), Cow::Borrowed(_)));
+    let duplicate = Arc::new((*old).clone());
+    let copy = p.put_prepared("second", "test", Prepared::shared(&duplicate)?)?;
+    assert_eq!(Arc::strong_count(&duplicate), 1);
+    assert_eq!(
+        p.bytes(copy).unwrap().contiguous().unwrap().as_ptr(),
+        old.as_ptr()
+    );
+    let mut edit = (*old).clone();
+    edit[BLOCK] = 8;
+    let changed = Arc::new(edit);
+    let now = p.put_prepared("first", "test", Prepared::shared(&changed)?)?;
+    assert_eq!(Arc::strong_count(&changed), 1);
+    let edited = p.bytes(now).unwrap();
+    assert_eq!(edited.chunks().next().unwrap().as_ptr(), old.as_ptr());
+    assert!(edited.contiguous().is_none());
+    assert_eq!(
+        &*edited.slice(BLOCK - 1..BLOCK + 1).unwrap().as_slice(),
+        &[7, 8]
+    );
+    assert_eq!(p.stats().unique_bytes, BLOCK as u64 + 2);
+    let small = Arc::new(vec![4; 42]);
+    let id = p.put_prepared("small", "test", Prepared::shared(&small)?)?;
+    assert_eq!(p.bytes(id).unwrap().as_slice().as_ptr(), small.as_ptr());
+    let repeated = Arc::new(vec![6u8; BLOCK * 2]);
+    let id = p.put_prepared("repeat", "test", Prepared::shared(&repeated)?)?;
+    let body = p.bytes(id).unwrap();
+    assert!(body.contiguous().is_none());
+    let mut chunks = body.chunks();
+    assert_eq!(
+        chunks.next().unwrap().as_ptr(),
+        chunks.next().unwrap().as_ptr()
+    );
+    assert_eq!(Arc::strong_count(&repeated), 1);
+    Ok(())
+}

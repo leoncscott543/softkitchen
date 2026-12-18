@@ -2,13 +2,14 @@
 //! Filesystem notifications are hints. Reconcile after loss and on a timer.
 use super::Feed;
 use crate::document;
-use halo_core::{Error, Evidence, Id, Pool, Relation};
+use halo_core::{CapturePool as Pool, Error, Evidence, Id, Relation};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs::{self, File, Metadata},
     io::{self, Read},
     path::{Component, Path, PathBuf},
     sync::{
+        Arc,
         atomic::Ordering,
         mpsc::{Receiver, SyncSender, TrySendError},
     },
@@ -92,7 +93,7 @@ fn file_type(path: &Path, b: &[u8]) -> &'static str {
     }
 }
 
-fn read_file(path: &Path, before: Stamp) -> io::Result<Vec<u8>> {
+fn read_file(path: &Path, before: Stamp) -> io::Result<Arc<Vec<u8>>> {
     let mut opts = File::options();
     opts.read(true);
     #[cfg(unix)]
@@ -110,15 +111,15 @@ fn read_file(path: &Path, before: Stamp) -> io::Result<Vec<u8>> {
     if !meta.is_file() || Stamp::from(&meta) != before {
         return Err(io::Error::other("changed before read"));
     }
-    let mut bytes = Vec::with_capacity(before.len as usize);
-    (&file).take(FILE_LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != before.len
+    let mut bytes = vec![0; before.len as usize];
+    (&file).read_exact(&mut bytes)?;
+    if (&file).read(&mut [0])? != 0
         || Stamp::from(&file.metadata()?) != before
         || Stamp::from(&path.symlink_metadata()?) != before
     {
         return Err(io::Error::other("changed during read"));
     }
-    Ok(bytes)
+    Ok(Arc::new(bytes))
 }
 
 // Retain one path per entry between reconciliation passes. A deferred
@@ -145,7 +146,7 @@ struct Tree<'a> {
     baseline_limit: u64,
     changed: bool,
     incomplete: bool,
-    arrivals: super::capture::Arrivals,
+    arrivals: Option<super::capture::Arrivals>,
     hints: Option<&'a Receiver<PathBuf>>,
     rescan: bool,
 }
@@ -167,7 +168,7 @@ impl<'a> Tree<'a> {
             baseline_limit: budget - reserve,
             changed: false,
             incomplete: false,
-            arrivals: super::capture::Arrivals::default(),
+            arrivals: None,
             hints: None,
             rescan: false,
         }
@@ -207,6 +208,7 @@ impl<'a> Tree<'a> {
                 .map_err(|e| e.to_string())?;
             }
             self.changed = true;
+            p.publish_ready();
             drop(p);
             self.feed.reader.unpark();
             return Ok(Some(id));
@@ -278,12 +280,10 @@ impl<'a> Tree<'a> {
         match &data {
             Ok(Some(b)) => {
                 let ty = file_type(path, b);
-                let bytes = halo_core::Prepared::new(b).map_err(|e| e.to_string())?;
+                let bytes = halo_core::Prepared::shared(b).map_err(|e| e.to_string())?;
                 let updated = self.publish(path, |p, name| p.put_prepared(name, ty, bytes))?;
-                if let Some(id) = updated.filter(|_| !baseline) {
-                    self.arrivals
-                        .observe(self.feed, id, b)
-                        .map_err(|e| e.to_string())?;
+                if let (Some(queue), Some(id)) = (&self.arrivals, updated.filter(|_| !baseline)) {
+                    queue.offer(self.feed, id, b)?;
                 }
             }
             Ok(None) => {
@@ -525,11 +525,30 @@ pub(super) fn watch(
     feed: &Feed,
     compiler: Option<SyncSender<()>>,
 ) -> Result<(), String> {
+    if once {
+        return observe(root, feed, compiler, None);
+    }
+    std::thread::scope(|scope| {
+        let (arrivals, decoder) = super::capture::Arrivals::start(feed, scope);
+        let result = observe(root, feed, compiler, Some(arrivals));
+        decoder.join().map_err(|_| "object decoder panicked")??;
+        result
+    })
+}
+
+fn observe(
+    root: &Path,
+    feed: &Feed,
+    compiler: Option<SyncSender<()>>,
+    arrivals: Option<super::capture::Arrivals>,
+) -> Result<(), String> {
+    let once = arrivals.is_none();
     let native = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     let capacity = if native && !once { HINT_CAPACITY } else { 0 };
     let (tx, rx) = std::sync::mpsc::sync_channel::<PathBuf>(capacity);
     let mut tree = Tree::new(root, feed, !once || compiler.is_some());
-    let lost = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    tree.arrivals = arrivals;
+    let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let watcher = if once {
         None
@@ -550,6 +569,7 @@ pub(super) fn watch(
         .directory(".")
         .map_err(|e| e.to_string())?;
     tree.scan(false)?;
+    feed.flush();
     feed.status(if once {
         "indexed"
     } else if watcher.is_some() {
@@ -584,6 +604,7 @@ pub(super) fn watch(
             last = Instant::now();
         }
         if tree.changed {
+            feed.flush();
             due = Some(Instant::now() + SETTLE);
             tree.changed = false;
         }
@@ -629,8 +650,7 @@ fn a_full_baseline_still_accepts_a_live_change() {
     let second = root.join("b");
     fs::write(root.join("a"), b"1234567").unwrap();
     fs::write(&second, b"8").unwrap();
-    let feed = Feed::new().unwrap();
-    *feed.pool.write().unwrap() = Pool::with_limits(halo_core::Limits {
+    let (feed, _) = Feed::pair(halo_core::Limits {
         records: 32,
         payload_bytes: 8,
     })
@@ -671,7 +691,7 @@ fn notification_loss_forces_a_read_even_when_the_stamp_matches() {
     let path = PathBuf::from("main.c");
     let file = root.join(&path);
     let now = fs::read(&file).unwrap();
-    let feed = Feed::new().unwrap();
+    let (feed, mut reader) = Feed::pair(halo_core::Limits::default()).unwrap();
     let mut tree = Tree::new(&root, &feed, true);
     tree.seen.insert(
         path,
@@ -691,7 +711,9 @@ fn notification_loss_forces_a_read_even_when_the_stamp_matches() {
     tree.refresh(0).unwrap();
     assert_eq!(feed.pool.read().unwrap().head("main.c"), Some(old));
     tree.refresh(3).unwrap();
-    let p = feed.pool.read().unwrap();
+    feed.flush();
+    reader.advance(usize::MAX);
+    let p = reader.pool();
     let head = p.head("main.c").unwrap();
     assert_ne!(head, old);
     assert_eq!(p.bytes(head).unwrap().to_vec(), now);

@@ -430,7 +430,12 @@ impl Drop for Terminal {
     }
 }
 
-pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
+pub(super) fn run(
+    feed: &Feed,
+    index: &mut halo_core::Reader,
+    filter: &str,
+    query: Query,
+) -> io::Result<()> {
     terminal::enable_raw_mode()?;
     let _guard = Terminal;
     let mut out = io::BufWriter::new(io::stdout());
@@ -448,7 +453,8 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
         let w = size.0 as usize;
         let h = size.1 as usize;
         let next = {
-            let p = feed.pool.read().unwrap();
+            index.advance(512);
+            let p = index.pool();
             let state = (
                 p.len(),
                 feed.status.lock().unwrap().clone(),
@@ -460,7 +466,7 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
                 None
             } else {
                 last = Some(state);
-                Some(screen.frame(feed, &p, w, h))
+                Some(screen.frame(feed, p, w, h))
             }
         };
         if let Some(lines) = next {
@@ -481,7 +487,7 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
         if event::poll(FRAME)? {
             match event::read()? {
                 Event::Key(key) => {
-                    if !screen.input(&feed.pool.read().unwrap(), key, h) {
+                    if !screen.input(index.pool(), key, h) {
                         break;
                     }
                     last = None;

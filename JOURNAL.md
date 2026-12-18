@@ -93,3 +93,7 @@ That changed where we want to start. [Start with the directory](halo/CORE.md), e
 We put [Rams's questions](AGENTS.md#before-every-task) at the start of every agent's work. One thing we could take away was the second index for a file small enough to fit in one block. A late read taught us to ask two different questions. Did we ever miss anything? What’s still missing now? [Measure what the machine actually touches](halo/MEASUREMENTS.md), including what it takes to draw the frame.
 
 Once we opened the kitchen's own build directory, yesterday's work took every last byte. Where would today's first save go? Now the [opening scan leaves room](halo/MEASUREMENTS.md#a-save-during-the-opening-scan) and steps aside to let an edit through.
+
+## 2026-12-18 · What if the person reading stops?
+
+An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.

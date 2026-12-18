@@ -181,8 +181,8 @@ fn detail(
             let start = if src == id { byte } else { 0 }.min(b.len());
             let preview = b
                 .slice(start..b.len().min(start.saturating_add(width * 3)))
-                .unwrap()
-                .to_vec();
+                .unwrap();
+            let preview = preview.as_slice();
             let text = String::from_utf8_lossy(&preview);
             if !text.contains('\0') {
                 excerpt(&mut lines, &text, width);

@@ -1,6 +1,7 @@
 //! A read-only project view. The producer owns discovery, readers hold short leases
 //! on one pool. Neither the terminal nor compiler I/O runs with the pool locked.
 mod capture;
+mod mcp;
 mod plain;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod screen;
@@ -24,6 +25,7 @@ use std::{
 #[derive(Default, PartialEq, Eq)]
 pub struct Options {
     pub build: bool,
+    pub mcp: bool,
     pub plain: bool,
     pub filter: String,
 }
@@ -35,6 +37,7 @@ struct Feed {
     excluded: AtomicUsize,
     lost: AtomicUsize,
     retries: AtomicUsize,
+    indexed: AtomicBool,
     done: AtomicBool,
     stop: AtomicBool,
 }
@@ -58,6 +61,7 @@ impl Feed {
             excluded: AtomicUsize::new(0),
             lost: AtomicUsize::new(0),
             retries: AtomicUsize::new(0),
+            indexed: AtomicBool::new(false),
             done: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         })
@@ -115,7 +119,9 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
             result?;
             built?
         });
-        let display = if interactive {
+        let display = if opts.mcp {
+            mcp::run(&feed)
+        } else if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
                 screen::run(&feed, &opts.filter, filter)

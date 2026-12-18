@@ -18,6 +18,7 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
   halo [--once] PROJECT [-- ARGS...]    Detect the entry point
   halo --core [--once] [--build] DIR    Inspect live data without running the product
        [--query FILTER] [--plain]       Select records or stream plain text
+  halo --mcp [--build] DIR              Share read-only Core queries over stdio
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -61,6 +62,9 @@ impl Options {
                 opts.once = true;
             } else if arg == "--core" {
                 opts.core = true;
+            } else if arg == "--mcp" {
+                opts.core = true;
+                opts.inspect.mcp = true;
             } else if arg == "--build" {
                 opts.inspect.build = true;
             } else if arg == "--plain" {
@@ -92,6 +96,14 @@ impl Options {
         }
         if opts.core && (opts.program.is_some() || !opts.args.is_empty()) {
             return Err("--core inspects data and does not run commands.".into());
+        }
+        if opts.inspect.mcp
+            && (opts.root.is_none()
+                || opts.once
+                || opts.inspect.plain
+                || !opts.inspect.filter.is_empty())
+        {
+            return Err("Use --mcp DIR, optionally with --build for a trusted project.".into());
         }
         if !opts.core && opts.inspect != inspect::Options::default() {
             return Err("Use --core with --query, --build or --plain.".into());

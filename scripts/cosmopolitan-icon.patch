@@ -6,11 +6,14 @@
 +	.long	(.Ldirend-.Ldirs)/8	// NumberOfDirectoryEntries
 +.Ldirs:
  	.long	0,0			// ExportsDirectory
-@@ -1059,2 +1060,13 @@
+@@ -1059,2 +1060,16 @@
  	.long	ape_idata_idtsize	// ImportsDirectorySize
 +#ifdef APE_RESOURCE_FILE
 +	.long	RVA(.Lrsrc)		// ResourcesDirectory
 +	.long	.Lrsrcend-.Lrsrc	// ResourcesDirectorySize
++	// Keep a standard PE32+ table. With only three entries, the x64
++	// launcher on Windows Arm can exit before main on repeat runs.
++	.zero	8 * (16 - 3)
 +	.pushsection .rodata.rsrc,"a",@progbits
 +	.balign	8
 +.Lrsrc:

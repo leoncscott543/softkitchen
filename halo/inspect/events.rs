@@ -142,7 +142,8 @@ fn step<'a>(fields: &[&'a str], next: u32) -> Option<Step<'a>> {
             let relation = match (*dir, *op, *name) {
                 ("in", "LOAD_NAME", _) if *function == "<module>" => Input,
                 ("out", "STORE_NAME", _) if *function == "<module>" => Output,
-                ("in", "LOAD_CONST", "constant") | ("in", "LOAD_FAST", _) => Input,
+                ("in", "LOAD_CONST" | "LOAD_SMALL_INT", "constant")
+                | ("in", "LOAD_FAST" | "LOAD_FAST_BORROW", _) => Input,
                 ("out", "STORE_FAST", _) | ("out", "RETURN_VALUE" | "RETURN_CONST", "return") => {
                     Output
                 }
@@ -392,6 +393,19 @@ mod tests {
         assert_eq!(query(&p, "type=execution").len(), 2);
         assert!(query(&p, "rel=corresponds").is_empty());
         assert_eq!(query(&p, "kind=gap type=events").len(), 1);
+    }
+
+    #[test]
+    fn borrowed_locals_and_small_constants_keep_their_distinct_input_roles() {
+        for (op, name, pair) in [
+            ("LOAD_FAST_BORROW", "x", "5600"),
+            ("LOAD_SMALL_INT", "constant", "5e01"),
+        ] {
+            let mut row = ["1", "5", "4", op, pair, "f", "in", name, "1"];
+            assert_eq!(step(&row, 1).unwrap().value, Some((Input, name, 1)));
+            row[6] = "out";
+            assert!(step(&row, 1).is_none());
+        }
     }
 
     #[test]

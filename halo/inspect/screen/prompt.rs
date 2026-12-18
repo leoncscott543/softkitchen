@@ -1,5 +1,6 @@
 //! Both text entry points edit at UTF-8 boundaries. A paste can insert
 //! printable text, but can never submit a command.
+use super::super::location;
 use super::*;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -37,6 +38,11 @@ impl Prompt {
     }
 
     fn insert(&mut self, c: char) {
+        let c = if self.path && c == std::path::MAIN_SEPARATOR {
+            '/'
+        } else {
+            c
+        };
         if !c.is_control() && self.text.len() + c.len_utf8() <= 512 {
             self.text.insert(self.caret, c);
             self.caret += c.len_utf8();
@@ -56,11 +62,7 @@ impl Prompt {
         if !self.path {
             return;
         }
-        let name = self
-            .text
-            .rsplit_once(':')
-            .filter(|(_, line)| line.chars().all(|c| c.is_ascii_digit()))
-            .map_or(self.text.as_str(), |(path, _)| path);
+        let (name, _) = location(&self.text);
         let query = Query {
             kind: Some(Kind::File),
             head: true,
@@ -68,19 +70,47 @@ impl Prompt {
             at: Some(cut),
             ..Query::default()
         };
-        self.suggestions.extend(p.select(&query).take(8));
-        if let Some(index) = self
+        let exact = p
+            .head_at(name, cut)
+            .filter(|&id| p.get(id).unwrap().kind == Kind::File);
+        self.suggestions.extend(
+            exact
+                .into_iter()
+                .chain(p.select(&query).filter(|&id| Some(id) != exact))
+                .take(8),
+        );
+    }
+
+    pub(super) fn refresh(&mut self, p: &Pool, cut: u32) {
+        if !self.path {
+            return;
+        }
+        let choice = self
+            .suggestions
+            .get(self.selected)
+            .map(|&id| p.get(id).unwrap().name);
+        self.search(p, cut);
+        if let Some(n) = self
             .suggestions
             .iter()
-            .position(|&id| p.get(id).unwrap().name == name)
+            .position(|&id| Some(p.get(id).unwrap().name) == choice)
         {
-            self.suggestions.swap(0, index);
+            self.selected = n;
         }
     }
 }
 
 impl Screen {
-    pub(super) fn land(&mut self, p: &Pool) {
+    pub(super) fn land(&mut self, p: &Pool, complete: bool) {
+        if !complete
+            && !self.touched
+            && self
+                .goto
+                .as_deref()
+                .is_some_and(|s| p.head_at(location(s).0, self.painted).is_none())
+        {
+            return;
+        }
         let Some(text) = self.goto.take() else { return };
         if self.touched {
             return;
@@ -158,18 +188,15 @@ impl Screen {
     }
 
     fn jump(&mut self, p: &Pool, prompt: &Prompt) -> Result<(), String> {
-        let (path, index) = match prompt.text.rsplit_once(':') {
-            Some((name, n)) if n.chars().all(|c| c.is_ascii_digit()) => (
-                name,
-                Some(
-                    n.parse::<usize>()
-                        .ok()
-                        .and_then(|n| n.checked_sub(1))
-                        .ok_or("line numbers start at 1")?,
-                ),
-            ),
-            _ => (prompt.text.as_str(), None),
-        };
+        let (path, line) = location(&prompt.text);
+        let index = line
+            .map(|n| {
+                n.parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .ok_or("line numbers start at 1")
+            })
+            .transpose()?;
         let exact = p
             .head_at(path, self.painted)
             .filter(|&id| p.get(id).unwrap().kind == Kind::File);

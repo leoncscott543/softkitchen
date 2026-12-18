@@ -75,9 +75,7 @@ pub(super) fn run(
                 );
                 term.draw(|frame| {
                     screen.sync(p);
-                    if !pending && state.state != "scanning" {
-                        screen.land(p);
-                    }
+                    screen.land(p, !pending && state.state != "scanning");
                     screen.paint(frame.buffer_mut(), p, &state);
                 })?;
                 previous = Some(state);

@@ -608,6 +608,15 @@ fn follow_the_current_line_then_inspect_one_event_and_its_value() {
         .unwrap();
         (op, data)
     };
+    p.connect(
+        file,
+        Relation::Input,
+        run,
+        "source-sha256",
+        Some(run),
+        Evidence::Derived,
+    )
+    .unwrap();
     emit(&mut p, 1);
     let mut s = screen(&p, "");
     let (two, data) = emit(&mut p, 2);
@@ -626,6 +635,50 @@ fn follow_the_current_line_then_inspect_one_event_and_its_value() {
     assert_eq!(s.page.exact, Some(file));
     key(&mut s, &p, End);
     assert_eq!(s.page.card.id, Some(three));
+    for layer in [history::Layer::Runs, history::Layer::Data] {
+        s.layer(layer);
+        s.sync(&p);
+        assert_eq!(s.count(), 3);
+        let kind = p.get(s.page.card.id.unwrap()).unwrap().kind;
+        assert_eq!(
+            kind,
+            if layer == history::Layer::Runs {
+                Kind::Operation
+            } else {
+                Kind::Data
+            }
+        );
+    }
+}
+
+#[test]
+fn jump_early_and_refresh_search_as_the_scan_advances() {
+    let mut p = Pool::new().unwrap();
+    let mut s = screen(&p, "");
+    s.goto = Some("src/last.py:2".into());
+    s.land(&p, false);
+    assert!(s.goto.is_some() && s.error.is_none());
+    p.put("src/last.py", "utf8", b"first\nsecond\n").unwrap();
+    s.sync(&p);
+    s.land(&p, false);
+    assert_eq!((s.path(), s.page.line), ("src/last.py", 1));
+    assert!(s.goto.is_none());
+    let mut search = screen(&p, "");
+    search.goto = Some("src/late.py:2".into());
+    search.input(&p, KeyEvent::new(Char('p'), KeyModifiers::CONTROL));
+    search.paste(&p, "late.py");
+    assert!(search.edit.as_ref().unwrap().suggestions.is_empty());
+    let file = p.put("src/late.py", "utf8", b"first\nsecond\n").unwrap();
+    search.sync(&p);
+    search.land(&p, true);
+    assert_eq!(search.edit.as_ref().unwrap().suggestions, vec![file]);
+    assert_eq!(search.path(), "src/last.py");
+    key(&mut search, &p, Enter);
+    assert_eq!((search.path(), search.page.line), ("src/late.py", 0));
+    let mut missing = screen(&p, "");
+    missing.goto = Some("absent".into());
+    missing.land(&p, true);
+    assert!(missing.error.unwrap().contains("no matching file"));
 }
 
 #[test]
@@ -638,7 +691,7 @@ fn launch_on_line_edit_unicode_and_drag_scrollbar() {
     p.put(path, "rust", body.as_bytes()).unwrap();
     let mut s = screen(&p, "");
     s.goto = Some(format!("{path}:7"));
-    s.land(&p);
+    s.land(&p, true);
     assert_eq!((s.path(), s.page.line), (path, 6));
     draw(&mut s, &p, 120, 33);
     pointer(

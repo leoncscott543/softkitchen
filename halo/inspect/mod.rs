@@ -115,6 +115,14 @@ impl Feed {
     }
 }
 
+// A numeric suffix is a one-based line. The watcher only uses the path to
+// order entries it already found under the project root.
+fn location(text: &str) -> (&str, Option<&str>) {
+    text.rsplit_once(':')
+        .filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
+        .map_or((text, None), |(name, n)| (name, Some(n)))
+}
+
 pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String> {
     if opts.open {
         let filter = Query::parse(&opts.filter)?;
@@ -152,20 +160,23 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
             "Use --goto in the interactive explorer. The plain stream accepts line PATH:N.".into(),
         );
     }
+    let goto = opts.goto.map(|s| s.replace(std::path::MAIN_SEPARATOR, "/"));
+    let first = goto.as_deref().map(|s| PathBuf::from(location(s).0));
     process::listen().map_err(|e| e.to_string())?;
     thread::scope(|s| {
         let stop = Signal(&feed.stop, &feed.reader);
         let worker = s.spawn(|| {
             let _done = Signal(&feed.done, &feed.reader);
             if !opts.build {
-                let result = worktree::watch(&root, once, &feed, None, events);
+                let result = worktree::watch(&root, once, &feed, None, events, first.as_deref());
                 feed.flush();
                 result?;
                 return Ok::<_, String>(true);
             }
             let (request, jobs) = mpsc::sync_channel(1);
             let compiler = s.spawn(|| feed.produce(|| capture::consume(&feed, jobs)));
-            let result = worktree::watch(&root, once, &feed, Some(request), events);
+            let result =
+                worktree::watch(&root, once, &feed, Some(request), events, first.as_deref());
             let built = compiler
                 .join()
                 .map_err(|_| "compiler adapter panicked".to_owned());
@@ -176,7 +187,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         let display = if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
-                screen::run(&feed, &mut index, &opts.filter, filter, opts.goto)
+                screen::run(&feed, &mut index, &opts.filter, filter, goto)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             {

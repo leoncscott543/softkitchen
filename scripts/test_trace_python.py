@@ -58,6 +58,27 @@ class Producer(unittest.TestCase):
             self.assertIn(int(line), range(1, 5))
             self.assertEqual(pair, code[name].co_code[int(at):int(at) + 2].hex())
 
+    def test_first_call_repeated_visits_and_thread_boundary(self):
+        self.source.write_bytes(
+            b"from threading import Thread\n"
+            b"def increment(previous):\n"
+            b"    current = previous + 1\n"
+            b"    return current\n"
+            b"t = Thread(target=increment, args=(40,))\n"
+            b"t.start()\nt.join()\n"
+            b"for i in range(3): increment(i)\n"
+        )
+        result = self.record()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, *rows, end = self.log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(end, f"end\t{len(rows)}\tok")
+        values = [r.split("\t")[6:] for r in rows if "\tincrement\t" in r]
+        for direction, name, expected in (
+            ("in", "previous", [0, 1, 2]), ("in", "constant", [1, 1, 1]),
+            ("out", "current", [1, 2, 3]), ("out", "return", [1, 2, 3]),
+        ):
+            self.assertEqual([int(v[2]) for v in values if v[:2] == [direction, name]], expected)
+
     def test_rejects_overwrite_or_in_tree_before_execution(self):
         self.source.write_text("open('ran', 'w').close()", encoding="utf-8")
         self.log.write_bytes(b"keep me")

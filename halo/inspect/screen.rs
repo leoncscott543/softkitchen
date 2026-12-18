@@ -291,7 +291,13 @@ impl Screen {
 
     /// The UI sees only its local index and the immutable published bytes.
     fn sync(&mut self, p: &Pool) {
-        self.painted = self.cut(p);
+        let cut = self.cut(p);
+        if cut != self.painted {
+            if let Some(edit) = &mut self.edit {
+                edit.refresh(p, cut);
+            }
+            self.painted = cut;
+        }
         self.tree.sync(p, self.painted);
         self.select_initial(p);
         let id = if self.page.stream {

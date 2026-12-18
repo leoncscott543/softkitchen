@@ -130,13 +130,25 @@ impl History {
                         push(file, l.from, Some(edge));
                     }
                 } else if p.get(l.from).unwrap().kind == Kind::File {
-                    push(l.from, l.to, Some(edge));
+                    // A run declaration consumes a source. It belongs in the
+                    // full history, never among the run's reported values.
+                    if self.layer == Layer::All {
+                        push(l.from, l.to, Some(edge));
+                    }
                 } else {
                     let (op, data) = if rel == Relation::Input {
                         (l.to, l.from)
                     } else {
                         (l.from, l.to)
                     };
+                    if self.layer == Layer::Data
+                        && !matches!(
+                            p.get(data).unwrap().kind,
+                            Kind::Data | Kind::Series | Kind::Sample
+                        )
+                    {
+                        continue;
+                    }
                     if let Some((file, _)) = source::origin(p, op, cut) {
                         push(file, data, Some(edge));
                     }

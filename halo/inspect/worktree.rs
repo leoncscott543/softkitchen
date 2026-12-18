@@ -148,6 +148,7 @@ struct Tree<'a> {
     incomplete: bool,
     arrivals: Option<super::capture::Arrivals>,
     hints: Option<&'a Receiver<PathBuf>>,
+    first: Option<&'a Path>,
     rescan: bool,
 }
 
@@ -170,6 +171,7 @@ impl<'a> Tree<'a> {
             incomplete: false,
             arrivals: None,
             hints: None,
+            first: None,
             rescan: false,
         }
     }
@@ -353,6 +355,14 @@ impl<'a> Tree<'a> {
                 }
             }
             paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            // Prioritize only a real directory entry. Never open a supplied
+            // string, follow a link or bypass the normal admission checks.
+            let first = self.first.filter(|p| self.pass == 1 && p.starts_with(&dir));
+            if let Some(i) =
+                first.and_then(|p| paths.iter().position(|(name, _)| p.starts_with(name)))
+            {
+                paths[..=i].rotate_right(1);
+            }
             for (path, entry) in paths {
                 if let Some(rx) = self.hints {
                     if Instant::now() >= next_edit {
@@ -376,7 +386,9 @@ impl<'a> Tree<'a> {
                     continue;
                 };
                 if meta.is_dir() && !Stamp::from(&meta).link {
-                    if matches!(
+                    if first.is_some_and(|p| p.starts_with(&path)) {
+                        pending.push_front(path.clone());
+                    } else if matches!(
                         path.file_name().and_then(|n| n.to_str()),
                         Some("target" | "build" | "node_modules" | ".venv" | ".cache" | "dist")
                     ) {
@@ -386,6 +398,9 @@ impl<'a> Tree<'a> {
                     }
                 }
                 self.sample(&path, &meta, visit)?;
+                if first == Some(path.as_path()) {
+                    self.feed.flush();
+                }
             }
         }
         self.feed.excluded.store(excluded, Ordering::Relaxed);
@@ -525,13 +540,14 @@ pub(super) fn watch(
     feed: &Feed,
     compiler: Option<SyncSender<()>>,
     events: Option<super::events::Events>,
+    first: Option<&Path>,
 ) -> Result<(), String> {
     if once {
-        return observe(root, feed, compiler, None, events);
+        return observe(root, feed, compiler, None, events, first);
     }
     std::thread::scope(|scope| {
         let (arrivals, decoder) = super::capture::Arrivals::start(feed, scope);
-        let result = observe(root, feed, compiler, Some(arrivals), events);
+        let result = observe(root, feed, compiler, Some(arrivals), events, first);
         decoder.join().map_err(|_| "object decoder panicked")??;
         result
     })
@@ -543,6 +559,7 @@ fn observe(
     compiler: Option<SyncSender<()>>,
     arrivals: Option<super::capture::Arrivals>,
     mut events: Option<super::events::Events>,
+    first: Option<&Path>,
 ) -> Result<(), String> {
     let once = arrivals.is_none();
     let native = cfg!(any(windows, target_os = "linux", target_os = "macos"));
@@ -550,6 +567,7 @@ fn observe(
     let (tx, rx) = std::sync::mpsc::sync_channel::<PathBuf>(capacity);
     let mut tree = Tree::new(root, feed, !once || compiler.is_some());
     tree.arrivals = arrivals;
+    tree.first = first;
     let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let watcher = if once {
@@ -616,6 +634,32 @@ fn observe(
     }
     drop(tx);
     Ok(())
+}
+
+#[test]
+fn a_preferred_path_only_reorders_eligible_directory_entries() {
+    let dir =
+        std::env::temp_dir().join(format!("halo priority {:016x}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.canonicalize().unwrap();
+    for folder in ["a", "z", ".codex-attachments"] {
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("z.py"), b"pass").unwrap();
+    }
+    fs::write(root.join("z/a.py"), b"pass").unwrap();
+    for first in ["z/z.py", ".codex-attachments/z.py", "../outside"] {
+        let feed = Feed::new().unwrap();
+        let mut tree = Tree::new(&root, &feed, true);
+        tree.first = Some(Path::new(first));
+        tree.scan(false).unwrap();
+        let p = feed.pool.read().unwrap();
+        assert_eq!(p.stats().files, 3);
+        assert!(p.head(".codex-attachments/z.py").is_none());
+        let order = |path: &str| p.head(path).unwrap().number();
+        assert_eq!(order("z/z.py") < order("a/z.py"), first == "z/z.py");
+        assert_eq!(order("z/z.py") < order("z/a.py"), first == "z/z.py");
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

@@ -10,26 +10,78 @@ import hashlib
 import os
 from pathlib import Path
 import sys
+from _thread import get_ident
 from types import ModuleType
+
+
+def subscribe(codes, report):
+    if sys.version_info < (3, 12):
+        def stop():
+            if sys.gettrace() is not report:
+                return False
+            sys.settrace(None)
+            return True
+
+        sys.settrace(report)
+        return stop
+
+    # Arm each code object before its first call. On newer CPython versions
+    # setting f_trace_opcodes in a call callback can miss the first invocation.
+    monitor = sys.monitoring
+    tool = next((i for i in (3, 4, 5, 2, 1, 0) if monitor.get_tool(i) is None), None)
+    if tool is None:
+        sys.exit("No free CPython monitoring slot")
+    thread = get_ident()
+    instruction = monitor.events.INSTRUCTION
+    returned = monitor.events.PY_RETURN
+    mask = instruction | returned
+
+    def before(code, offset):
+        if get_ident() == thread:
+            report(sys._getframe(1), "opcode", None)
+
+    def after(code, offset, value):
+        if get_ident() == thread:
+            report(sys._getframe(1), "return", value)
+
+    def stop():
+        if monitor.get_tool(tool) != "Halo":
+            return False
+        active = True
+        for code in codes:
+            active &= monitor.get_local_events(tool, code) == mask
+            monitor.set_local_events(tool, code, 0)
+        monitor.register_callback(tool, instruction, None)
+        monitor.register_callback(tool, returned, None)
+        monitor.free_tool_id(tool)
+        return active
+
+    monitor.use_tool_id(tool, "Halo")
+    monitor.register_callback(tool, instruction, before)
+    monitor.register_callback(tool, returned, after)
+    for code in codes:
+        monitor.set_local_events(tool, code, mask)
+    return stop
 
 
 def record(root, log):
     # Identity excludes imports and dynamic code even if the filename matches.
-    stack, ours = [root], set()
+    stack, ours = [root], {}
     while stack:
         code = stack.pop()
-        ours.add(id(code))
+        ours[id(code)] = code
         stack.extend(x for x in code.co_consts if type(x) is type(code))
 
     count, pending, closed = 0, None, False
 
     def finish(reason):
         nonlocal closed
-        sys.settrace(None)
         if not closed:
+            closed = True
+            if not stop() and reason == "ok":
+                reason = "interrupted"
             log.write(f"end\t{count}\t{reason}\n".encode())
             log.flush()
-            closed = True
 
     def emit(row, direction="", name="", value=None):
         nonlocal count
@@ -69,7 +121,7 @@ def record(root, log):
                 pending = frame, row, "return"
             elif at >= 2 and code.co_code[at - 2] == dis.EXTENDED_ARG:
                 emit(row)  # The low byte alone cannot select a slot.
-            elif op in ("LOAD_FAST", "STORE_FAST") or (
+            elif op in ("LOAD_FAST", "LOAD_FAST_BORROW", "STORE_FAST") or (
                 code is root and op in ("LOAD_NAME", "STORE_NAME")
             ):
                 # Only the script module has a known dictionary for NAME.
@@ -82,6 +134,8 @@ def record(root, log):
                     emit(row, "in", names[slot], frame.f_locals.get(names[slot]))
             elif op == "LOAD_CONST" and slot < len(code.co_consts):
                 emit(row, "in", "constant", code.co_consts[slot])
+            elif op == "LOAD_SMALL_INT":
+                emit(row, "in", "constant", slot)
             else:
                 emit(row)
         return trace
@@ -90,14 +144,13 @@ def record(root, log):
     main.__file__ = root.co_filename
     sys.modules["__main__"] = main
     sys.argv, sys.path[0] = [main.__file__], str(Path(main.__file__).parent)
-    sys._getframe().f_trace_opcodes = True  # Enable opcode events on CPython 3.12.
-    sys.settrace(trace)
+    stop = subscribe(ours.values(), trace)
     try:
         exec(root, vars(main))
     except BaseException:
         finish("interrupted")
         raise
-    finish("ok" if sys.gettrace() is trace and count and not pending else "interrupted")
+    finish("ok" if count and not pending else "interrupted")
 
 
 def demo():

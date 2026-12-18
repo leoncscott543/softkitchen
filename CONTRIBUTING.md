@@ -8,7 +8,15 @@ Agents can use [Kitchen delivery](.agents/skills/kitchen-delivery/SKILL.md) and 
 
 Use Python 3.11+, Git 2.38+, stable Rust with Clippy and rustfmt, and a [C compiler](README.md#try-halo). A contributor can use a fork and a normal pull request. The commands that publish work require write access to `leoncscott543/softkitchen` and an existing GitHub sign-in through Git or `gh`. Keep credentials in your credential manager.
 
-From the root of any checkout with these scripts, use **one** of the following ways to start.
+From an upstream checkout, see who's working on each issue.
+
+```sh
+python -B scripts/kitchen.py status
+```
+
+The report reads open issues, assignees, GitHub branches, worktrees in this clone and open pull requests. A branch can be reserved before the label appears. A local worktree can outlive a network interruption. Check either signal with the owner. A fork with the same branch name appears separately. The report leaves local paths out and never claims work. “No claim seen” describes that moment. Only `start` reserves a branch.
+
+Use **one** of the following ways to start.
 
 ```sh
 python -B scripts/kitchen.py start 42

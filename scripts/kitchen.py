@@ -86,6 +86,68 @@ def feature():
     return name, int(match[1])
 
 
+def open_items(resource):
+    page = 1
+    while True:
+        items = api(f"{resource}?state=open&per_page=100&page={page}")
+        yield from items
+        if len(items) < 100:
+            return
+        page += 1
+
+
+def status():
+    # Read every source before printing. A failed lookup cannot make a task look free.
+    issues = {i["number"]: i for i in open_items("issues") if "pull_request" not in i}
+    pulls = {p["number"]: p for p in open_items("pulls")}
+    refs = git("ls-remote", "--heads", "origin", "refs/heads/feature/*")
+    worktrees = git("worktree", "list", "--porcelain", "-z")
+    remote = {row.split("\trefs/heads/", 1)[1] for row in refs.split("\n") if row}
+    local = {row.removeprefix("branch refs/heads/") for row in worktrees.split("\0")
+             if row.startswith("branch refs/heads/feature/")}
+
+    def show(line):
+        # Public titles can contain control characters. Keep each record on one line.
+        print("".join(char if char.isprintable() else " " for char in line))
+
+    claims = {f"feature/{n}": [] for n in issues}
+    for branch in sorted(remote | local):
+        key = branch.partition("-")[0]
+        if key in claims:
+            where = [name for name, refs in (("GitHub", remote), ("local worktree", local)) if branch in refs]
+            claims[key].append(f"{branch} ({', '.join(where)})")
+
+    reviews = {key: [] for key in claims}
+    others = []
+    for number, pr in sorted(pulls.items()):
+        head = pr["head"]
+        key = head["ref"].partition("-")[0]
+        state = "draft" if pr["draft"] else "auto-merge" if pr.get("auto_merge") else "open"
+        detail = f"PR #{number} ({state}) {head['label']} -> {pr['base']['ref']}"
+        if (head["repo"] or {}).get("full_name") == REPO and key in claims:
+            reviews[key].append(detail)
+        else:
+            others.append(detail)
+
+    for number, issue in sorted(issues.items()):
+        show(f"#{number}  {issue['title']}")
+        details = ["@" + a["login"] for a in issue["assignees"]]
+        if any(label["name"] == "in progress" for label in issue["labels"]):
+            details.append("in progress")
+        key = f"feature/{number}"
+        details.extend(claims[key])
+        if details or not reviews[key]:
+            show("    " + (" | ".join(details) or "No claim seen"))
+        for detail in reviews[key]:
+            show("    " + detail)
+    if others:
+        print("Other open pull requests")
+        for detail in others:
+            show("    " + detail)
+    if not issues and not pulls:
+        print("No open issues or pull requests.")
+
+
 def start(args):
     if args.title:
         if not args.goal or not args.goal.strip():
@@ -113,11 +175,16 @@ def start(args):
     print(f"Continue in {dest}")
 
 
+LOCAL_NAMES = {".codex-attachments", ".git", ".ssh", ".aws", ".gnupg", ".npmrc", ".netrc",
+               ".pypirc", "credentials", "captures", "target", "artifacts", "build"}
+
+
 def private(path):
-    p = Path(path)
-    return (p.name.lower().startswith((".env", "id_rsa", "id_ed25519"))
-            or p.suffix.lower() in {".halo", ".pem", ".key", ".p12", ".pfx", ".dmp", ".pdb"}
-            or {s.lower() for s in p.parts} & {".git", "captures", "target", "artifacts", "build"})
+    # Check every component, both for named saves and for earlier commits.
+    return any(part in LOCAL_NAMES
+               or part.startswith((".env", "id_rsa", "id_ed25519"))
+               or part.endswith((".halo", ".pem", ".key", ".p12", ".pfx", ".dmp", ".pdb"))
+               for part in Path(path).as_posix().lower().split("/"))
 
 
 def named_files(paths):
@@ -373,6 +440,7 @@ def follow(number, expected=None, timeout=5400, *, branch=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("status", help="show open issues, feature branches, local worktrees and pull requests")
     start_cmd = commands.add_parser("start", help="reserve one issue and create a sibling worktree")
     issue = start_cmd.add_mutually_exclusive_group(required=True)
     issue.add_argument("issue", nargs="?", type=int)
@@ -393,7 +461,9 @@ def main():
         check()
         return
     upstream()
-    if args.action == "start":
+    if args.action == "status":
+        status()
+    elif args.action == "start":
         start(args)
     elif args.action == "save":
         save(args.message, args.files)

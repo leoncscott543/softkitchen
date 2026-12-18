@@ -71,8 +71,10 @@ def plan(base, current, paths):
     if current == base and any(map(ships, paths)):
         raise ValueError("Product changed. Run python scripts/version.py prepare and commit the Cargo files.")
     full = current > base or any(
-        p.startswith((".github/workflows/", "hello-world/", "tests/", "halo/test_", "halo/fixtures/"))
-        or p in {"scripts/handoff.py", "scripts/test-msvc.cmd", "scripts/release.py", "scripts/version.py"}
+        p.startswith((".github/workflows/", ".github/scripts/", "hello-world/",
+                      "tests/", "halo/test_", "halo/fixtures/"))
+        or p in {"scripts/handoff.py", "scripts/test-msvc.cmd", "scripts/release.py", "scripts/version.py",
+                 "scripts/halo_session.py", "scripts/missing_input.py", "hotskillet/explain.py"}
         for p in paths
     )
     return full, current > base

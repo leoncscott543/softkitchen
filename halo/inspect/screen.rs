@@ -80,14 +80,6 @@ impl Screen {
             .min(self.query.at.unwrap_or(u32::MAX))
     }
 
-    fn selection(&self) -> Query {
-        let mut q = self.query.clone();
-        if let Some(h) = self.held {
-            q.at = Some(q.at.unwrap_or(h).min(h));
-        }
-        q
-    }
-
     fn open(&mut self, id: Id) {
         self.trail.push(Card {
             id,
@@ -151,12 +143,11 @@ impl Screen {
             Char('q') => return false,
             Char('p') => {
                 if self.pin.take().is_none() {
-                    let q = self.selection();
                     let id = self
                         .trail
                         .last()
                         .map(|card| card.id)
-                        .or_else(|| p.select(&q).nth(self.position));
+                        .or_else(|| p.select_at(&self.query, self.cut(p)).nth(self.position));
                     self.pin =
                         id.filter(|&n| p.get(n).is_some_and(|r| r.kind == Kind::Instruction));
                     if self.pin.is_none() {
@@ -209,7 +200,6 @@ impl Screen {
             }
             Up | Down | PageUp | PageDown | Home | Enter => {
                 self.held.get_or_insert(p.len());
-                let q = self.selection();
                 match key.code {
                     Home => self.position = 0,
                     Up | PageUp => {
@@ -219,10 +209,15 @@ impl Screen {
                     }
                     Down | PageDown => {
                         let n = if key.code == Down { 1 } else { step };
-                        self.position += p.select(&q).skip(self.position + 1).take(n).count();
+                        self.position += p
+                            .select_at(&self.query, self.cut(p))
+                            .skip(self.position + 1)
+                            .take(n)
+                            .count();
                     }
                     Enter => {
-                        if let Some(id) = p.select(&q).nth(self.position) {
+                        let selected = p.select_at(&self.query, self.cut(p)).nth(self.position);
+                        if let Some(id) = selected {
                             self.open(id);
                         }
                     }
@@ -343,8 +338,11 @@ impl Screen {
         } else {
             let slots = height - 5;
             let start = self.position.saturating_sub(slots - 1);
-            let q = self.selection();
-            let ids: Vec<_> = p.select(&q).skip(start).take(slots + 1).collect();
+            let ids: Vec<_> = p
+                .select_at(&self.query, self.cut(p))
+                .skip(start)
+                .take(slots + 1)
+                .collect();
             let more = ids.len() > slots;
             let heading = if width >= 80 {
                 "  ID         KIND         TYPE           SUBJECT"
@@ -430,7 +428,12 @@ impl Drop for Terminal {
     }
 }
 
-pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
+pub(super) fn run(
+    feed: &Feed,
+    index: &mut halo_core::Reader,
+    filter: &str,
+    query: Query,
+) -> io::Result<()> {
     terminal::enable_raw_mode()?;
     let _guard = Terminal;
     let mut out = io::BufWriter::new(io::stdout());
@@ -448,7 +451,8 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
         let w = size.0 as usize;
         let h = size.1 as usize;
         let next = {
-            let p = feed.pool.read().unwrap();
+            index.advance(512);
+            let p = index.pool();
             let state = (
                 p.len(),
                 feed.status.lock().unwrap().clone(),
@@ -460,7 +464,7 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
                 None
             } else {
                 last = Some(state);
-                Some(screen.frame(feed, &p, w, h))
+                Some(screen.frame(feed, p, w, h))
             }
         };
         if let Some(lines) = next {
@@ -481,7 +485,7 @@ pub(super) fn run(feed: &Feed, filter: &str, query: Query) -> io::Result<()> {
         if event::poll(FRAME)? {
             match event::read()? {
                 Event::Key(key) => {
-                    if !screen.input(&feed.pool.read().unwrap(), key, h) {
+                    if !screen.input(index.pool(), key, h) {
                         break;
                     }
                     last = None;

@@ -47,7 +47,7 @@ Inspection compiles a staged copy of trusted source. **Halo never starts the gen
 
 The left number in `#115+1156` is the decimal ID of the address space. The right number is a hexadecimal address within it. An address in the middle of an instruction resolves to its start. Relocatable objects use section offsets. PE images use relative virtual addresses. ELF images use the linked virtual address relative to the object's base.
 
-Use `NO_COLOR` for a monochrome view. A narrower terminal keeps the same selection and opens detail in place. The header continues to show current totals and build status while the body is held. Holding never holds a writer lock. The terminal samples changes at about 30 Hz and repaints only changed rows. The pipe emits records in publication order.
+Use `NO_COLOR` for a monochrome view. A narrower terminal keeps the same selection and opens detail in place. The header continues to show current totals and build status while the body is held. Holding never holds a writer lock. The terminal samples changes at about 30 Hz and repaints only changed rows. The pipe emits records in publication order. A slow terminal can accumulate pending publications. Two newly arrived native objects can wait for analysis. If another arrives while that queue is full, look for `type=native-queue-full` and follow the link to its captured file.
 
 ### Query the pool
 
@@ -60,6 +60,8 @@ In the second command, try the following lines on standard input. Pick numbers f
 
 ```text
 count kind=file head
+find source=main.c:4
+measure kind=instruction source=main.c:4
 find "two words"
 show main.c 4
 pause
@@ -73,6 +75,8 @@ stats
 q
 ```
 
+`measure` counts matching rows, sums the lengths of their byte ranges and shows the time between the first and last observations. Overlapping views contribute separately. `source=main.c:4` follows a direct correspondence to that exact line name. It includes older builds. A live match arrives with its first witness. A held query cannot use a link from the future.
+
 `find` returns up to 32 newest matches and the total. `watch` replays the selected stream from the start. `show` accepts a path, ID or address plus an optional decimal byte offset. `stats` describes the living pool. While paused, inspection and searches stay within the held prefix. A query against a live stream can gain later observations.
 
 | Question | Selection |
@@ -82,6 +86,7 @@ q
 | What changed in an interval? | `after=120 at=240` |
 | Which paths still lack a readable observation? | `kind=gap head` |
 | Which rows share a name or type? | `name="a directory/file.c"`, `type=rust` |
+| What did the compiler map to this line? | `source="build/answer file.h:1" kind=field` |
 | Where did we decode a move? | `op=mov type=x86_64` |
 | Which views share a backing body? | `body=7` |
 | Who used a record or supplied an input? | `from=12`, `to=35 rel=input` |
@@ -105,10 +110,39 @@ Spaces combine conditions. An unkeyed term searches for a case-sensitive substri
 
 A file observation, instruction or measurement has its own ID. Each connection gets an ID of its own with endpoints, role, optional scope and evidence. Forward and reverse indexes return the same claim. `observed` records an observation. `declared` records an assertion such as a compiler dependency. `derived` records a calculation or interpretation. `unknown` marks a gap. A timestamp measures elapsed time since this pool opened. It cannot establish when someone edited a file.
 
+## Save one moment
+
+![The terminal holds row 880 while a new build reaches 1760. A one-bit change makes dinner for ten. Opening the saved file brings back dinner for two.](media/halo-history.gif)
+
+This is a condensed replay of a Windows x86-64 terminal session. The commands, counts, record IDs, operands and bits come from the CLI. The headings, highlighting and pauses are for reading. Only the public dinner fixture was used.
+
+From the repository root with Clang available, choose a new filename outside the fixture.
+
+```sh
+halo --core --once --build --query "source=main.c:4" --save dinner.core.halo halo/fixtures/dinner
+halo --core --open dinner.core.halo --query "source=main.c:4"
+```
+
+Compare the IDs, elapsed times, operands and bits. The second command needs no compiler or project directory. Try it again with `--query "kind=field"` or `--query "head at=5"`. A second save to the same file fails. A truncated file fails before any rows are printed.
+
+**A filter controls what you see. Saving includes the entire observed history through that moment.** The file can contain private sources, old versions, compiler commands, paths and diagnostics, including files since removed from the project. Keep it local. Choose a private directory. The checksum detects damage. It provides neither authentication nor encryption. This format is independent of the supervisor's restorable project document.
+
+In `--core --plain`, try `pause`, edit a file, then type `save path with spaces.core.halo`. Paths here are literal, without shell quotes. The new edit stays out of the held export. Type `live` to catch up. Encoding and disk I/O occupy that terminal reader. Capture keeps working.
+
+On Linux or Windows, `share` prints a second terminal command for a read-only view at the same boundary. Each share replaces the previous rendezvous. Exit with `q` to retire it. A peer that already opened the bytes can finish reading. Linux uses a sealed memory file and requires access to the owner's process file descriptors. Windows uses a temporary file that the system deletes on close. Keep the temporary directory private. A crash during initial creation could leave a file there. Ordinary Windows snapshots and sealed Linux shares are mapped. On other opens Halo reads into one owned buffer to protect readers from concurrent file truncation. No network service is involved.
+
+See [the file layout and ownership rules](core/frozen/README.md).
+
+## Run on this processor
+
+`cargo halo-native` builds the local CLI into `target/native/release`. It may use instructions other machines do not support. Use `cargo build --locked --release --bin halo` for a portable build. The [CPU comparison](MEASUREMENTS.md#live-and-frozen-queries) explains the choice. Both builds use the same data format.
+
+To read the same bytes from C, see [the borrowed C interface](abi/README.md). Its separate Zigbuild target leaves the normal CLI independent of Zig.
+
 ## Memory and limits
 
-- [Immutable blocks](core/bytes.rs) hold up to 64 KiB. One directory indexes whole bodies and individual blocks. A SHA-256 match selects a candidate for byte comparison. When a complete file also appears as a block of another file, both can use the very same bytes. Ranges share storage with the parent and may span blocks. A lease keeps its bytes alive. Bit zero is the low bit of byte zero.
-- [Aligned columns](core/columns.rs) hold row tags, dictionary IDs, three payload words and a timestamp. The mutable tail belongs to the writer. Full pages can be leased without the writer lock. The [index](core/index.rs) keeps an initial consecutive run inline and switches to sparse or dense Roaring containers for a dispersed tail. [Instruction starts](core/code.rs) use 64-bit masks and compact row numbers. Late starts stay in a sparse tree.
+- [Immutable blocks](core/bytes.rs) hold up to 64 KiB. One directory indexes whole bodies and individual blocks. A SHA-256 match selects a candidate for byte comparison. When a complete file also appears as a block of another file, both can use the very same bytes. Ranges share storage with the parent and may span blocks. `Prepared::shared` can adopt an exact-size allocation when every block is new. For a partial repeat, keep the missing blocks separately so a short edit cannot pin a second copy of the file. `Bytes::contiguous()` borrows one slice when possible. `chunks()` always borrows. A lease keeps its bytes alive. Bit zero is the low bit of byte zero.
+- [Aligned columns](core/columns.rs) hold row tags, dictionary IDs, three payload words and a timestamp. The writer can only fill unused cells. `Pool::stream` gives capture and a reader independent handles. A publication shares the same immutable columns all the way through the last visible row, even in a partial page. `Reader::advance` builds the posting lists away from the writer. The [index](core/index.rs) keeps an initial consecutive run inline and switches to sparse or dense Roaring containers for a dispersed tail. [Instruction starts](core/code.rs) use 64-bit masks and compact row numbers. Late starts stay in a sparse tree.
 - `push_batch` validates type, epoch and capacity before publication. Every member has a distinct ID and the same receipt timestamp. The [separate column lab](lab/README.md) measures sharing with Arrow, DataFusion, Vortex and a loopback Zenoh peer. None are required to inspect a folder.
 - The default session permits eight million rows and 512 MiB of distinct payload bytes. Columns, indexes, dictionary text, allocations and temporary buffers consume additional memory. Row exhaustion ends the CLI session. A rejected file becomes a gap when capacity permits. There is no automatic eviction or persistence.
 - In a live session or with `--build`, the opening scan leaves up to 64 MiB for changes and compiler output. Plain `--once` can use the full budget. To avoid reading files that may not fit, Halo checks each file's length before reading its bytes. Even a duplicate can be deferred. Find these paths with `type=baseline-limit head`. A direct notification or a changed file stamp gives a path another chance. [Try a save while the scan is running](MEASUREMENTS.md#a-save-during-the-opening-scan).

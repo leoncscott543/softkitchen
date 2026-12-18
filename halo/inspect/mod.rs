@@ -1,5 +1,6 @@
-//! A read-only project view. The producer owns discovery, readers hold short leases
-//! on one pool. Neither the terminal nor compiler I/O runs with the pool locked.
+//! Writers share a publication order. Terminal work owns its own cursor and
+//! posting lists. Its only connection to capture is immutable page leases.
+mod archive;
 mod capture;
 mod plain;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -8,7 +9,7 @@ mod view;
 mod worktree;
 
 use crate::supervisor::process;
-use halo_core::{Evidence, Kind, Pool, Query};
+use halo_core::{CapturePool, Evidence, Kind, Limits, Pool, Query, Reader};
 use std::{
     io::{self, IsTerminal},
     path::PathBuf,
@@ -26,10 +27,12 @@ pub struct Options {
     pub build: bool,
     pub plain: bool,
     pub filter: String,
+    pub open: bool,
+    pub save: Option<PathBuf>,
 }
 
 struct Feed {
-    pool: RwLock<Pool>,
+    pool: RwLock<CapturePool>,
     reader: thread::Thread,
     status: Mutex<String>,
     excluded: AtomicUsize,
@@ -50,17 +53,41 @@ impl Drop for Signal<'_> {
 }
 
 impl Feed {
+    #[cfg(test)]
     fn new() -> Result<Self, String> {
-        Ok(Self {
-            pool: RwLock::new(Pool::new().map_err(|e| e.to_string())?),
-            reader: thread::current(),
-            status: Mutex::new("scanning".into()),
-            excluded: AtomicUsize::new(0),
-            lost: AtomicUsize::new(0),
-            retries: AtomicUsize::new(0),
-            done: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
-        })
+        Ok(Self::pair(Limits::default())?.0)
+    }
+
+    fn pair(limits: Limits) -> Result<(Self, Reader), String> {
+        let (source, reader) = Pool::stream(limits).map_err(|e| e.to_string())?;
+        Ok((
+            Self {
+                pool: RwLock::new(source),
+                reader: thread::current(),
+                status: Mutex::new("scanning".into()),
+                excluded: AtomicUsize::new(0),
+                lost: AtomicUsize::new(0),
+                retries: AtomicUsize::new(0),
+                done: AtomicBool::new(false),
+                stop: AtomicBool::new(false),
+            },
+            reader,
+        ))
+    }
+
+    // If an adapter fails or unwinds, wake a watcher even when no further
+    // edits will arrive. A successful adapter never closes another producer.
+    fn produce<T>(&self, job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let cancel = Signal(&self.stop, &self.reader);
+        let result = job()?;
+        self.flush();
+        std::mem::forget(cancel);
+        Ok(result)
+    }
+
+    fn flush(&self) {
+        self.pool.write().unwrap().publish();
+        self.reader.unpark();
     }
 
     fn stopping(&self) -> bool {
@@ -83,12 +110,17 @@ impl Feed {
 }
 
 pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String> {
+    if opts.open {
+        let filter = Query::parse(&opts.filter)?;
+        archive::open(&root, &filter).map_err(|e| e.to_string())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if !root.is_dir() {
         return Err("Choose a project directory for --core.".into());
     }
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let filter = Query::parse(&opts.filter)?;
-    let feed = Feed::new()?;
+    let (feed, mut index) = Feed::pair(Limits::default())?;
     let interactive = cfg!(any(windows, target_os = "linux", target_os = "macos"))
         && !once
         && !opts.plain
@@ -100,32 +132,32 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         let worker = s.spawn(|| {
             let _done = Signal(&feed.done, &feed.reader);
             if !opts.build {
-                worktree::watch(&root, once, &feed, None)?;
+                let result = worktree::watch(&root, once, &feed, None);
+                feed.flush();
+                result?;
                 return Ok::<_, String>(true);
             }
             let (request, jobs) = mpsc::sync_channel(1);
-            let compiler = s.spawn(|| {
-                let _done = Signal(&feed.done, &feed.reader);
-                capture::consume(&feed, jobs)
-            });
+            let compiler = s.spawn(|| feed.produce(|| capture::consume(&feed, jobs)));
             let result = worktree::watch(&root, once, &feed, Some(request));
             let built = compiler
                 .join()
                 .map_err(|_| "compiler adapter panicked".to_owned());
+            feed.flush();
             result?;
             built?
         });
         let display = if interactive {
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             {
-                screen::run(&feed, &opts.filter, filter)
+                screen::run(&feed, &mut index, &opts.filter, filter)
             }
             #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             {
                 unreachable!()
             }
         } else {
-            plain::run(&feed, once, filter)
+            plain::run(&feed, &mut index, once, filter, &root, opts.save.as_deref())
         };
         drop(stop);
         let ok = worker.join().map_err(|_| "data producer panicked")??;

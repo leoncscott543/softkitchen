@@ -52,6 +52,27 @@ class WorktreeTest(unittest.TestCase):
             return []
         self.fail(route)
 
+    def test_status_sees_an_interrupted_claim_without_touching_work(self):
+        # One remote reservation has no label yet. A second agent has a local checkout.
+        git("push", "origin", "HEAD:refs/heads/feature/70-ui", "HEAD:refs/heads/feature/99")
+        git("worktree", "add", "--quiet", "-b", "feature/8", "../private folder")
+        Path("guide.md").write_text("not finished\n")
+        git("add", "guide.md")
+        before = (git("show-ref"), git("ls-remote", "origin"), git("diff", "--cached"),
+                  git("worktree", "list", "--porcelain"))
+        issues = [{"number": n, "title": f"Project {n}", "assignees": [], "labels": []}
+                  for n in (7, 8, 70)]
+        self.api.side_effect = [issues, []]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            kitchen.status()
+        self.assertEqual(output.getvalue().splitlines(), [
+            "#7  Project 7", "    No claim seen", "#8  Project 8", "    feature/8 (local worktree)",
+            "#70  Project 70", "    feature/70-ui (GitHub)"])
+        self.assertEqual([c.args for c in self.api.call_args_list], [
+            ("issues?state=open&per_page=100&page=1",), ("pulls?state=open&per_page=100&page=1",)])
+        self.assertEqual(before, (git("show-ref"), git("ls-remote", "origin"), git("diff", "--cached"),
+                                  git("worktree", "list", "--porcelain")))
+
     def test_two_agents_cannot_reserve_the_same_issue(self):
         Path("guide.md").write_text("unfinished\n")
         kitchen.start(Namespace(issue=7, title=None))
@@ -200,6 +221,32 @@ class WorktreeTest(unittest.TestCase):
             kitchen.push("feature/7")
         self.assertFalse(git("ls-remote", "origin", "refs/heads/feature/7"))
 
+    def test_attachments_stay_local_even_if_a_later_commit_removes_them(self):
+        git("switch", "-c", "feature/7")
+        attachment = Path("nested/.CoDeX-AtTaChMeNtS/note.md")
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(b"synthetic")
+        with self.assertRaisesRegex(ValueError, "Refused"):
+            kitchen.save("Refuse a local attachment", ["guide.md", str(attachment)])
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertFalse(kitchen.private(".codex-attachments-guide.md"))
+        git("add", "-f", "--", str(attachment))
+        git("commit", "-m", "accidental attachment")
+        git("rm", "--", str(attachment))
+        git("commit", "-m", "delete attachment")
+        with self.assertRaisesRegex(ValueError, "branch history"):
+            kitchen.push("feature/7")
+        self.assertFalse(git("ls-remote", "origin", "refs/heads/feature/7"))
+
+    def test_private_inputs_are_checked_at_every_directory_depth(self):
+        for part in (".codex-attachments", ".ssh", ".aws", ".gnupg", ".npmrc", ".netrc",
+                     ".pypirc", "credentials", ".env.local", ".halo", "archive.halo", "server.key"):
+            with self.subTest(part=part):
+                self.assertTrue(kitchen.private(f"project/{part}/file"))
+                self.assertTrue(kitchen.private(f"project/{part}"))
+        self.assertFalse(kitchen.private("src/credentials.rs"))
+
 
 class ReviewTest(unittest.TestCase):
     def setUp(self):
@@ -208,6 +255,42 @@ class ReviewTest(unittest.TestCase):
                    "number": 12, "draft": False, "auto_merge": None, "mergeable_state": "blocked",
                    "state": "open", "merged": False, "html_url": "pr/12"}
         self.api = self.enterContext(patch.object(kitchen, "api"))
+
+    def test_status_separates_forks_and_shows_drafts_and_assignments(self):
+        def pr(n, repo, draft=False, auto=False):
+            head = {"ref": "feature/7", "repo": {"full_name": repo} if repo else None,
+                    "label": repo.partition("/")[0] + ":feature/7"}
+            return {**self.pr, "number": n, "head": head, "draft": draft,
+                    "auto_merge": {"merge_method": "merge"} if auto else None}
+
+        issue = {"number": 7, "title": "Try\x1b[2J this\nproject", "labels": [{"name": "in progress"}],
+                 "assignees": [{"login": "chef"}]}
+        first = [{"number": n, "pull_request": {}} for n in range(100, 200)]
+        prs = [pr(9, kitchen.REPO, draft=True), pr(10, "guest/fork"), pr(11, ""),
+               pr(12, kitchen.REPO, auto=True)]
+        self.api.side_effect = [first, [issue], prs]
+        refs = ["abc\trefs/heads/feature/7\n",
+                "worktree private folder\x00HEAD abc\x00branch refs/heads/feature/7\x00\x00"]
+        with patch.object(kitchen, "git", side_effect=refs), contextlib.redirect_stdout(io.StringIO()) as out:
+            kitchen.status()
+        self.assertIn("page=2", self.api.call_args_list[1].args[0])
+        claimed, others = out.getvalue().split("Other open pull requests")
+        self.assertNotIn("\x1b", claimed)
+        self.assertNotIn("private folder", claimed)
+        self.assertNotIn("#100", claimed)
+        self.assertIn("@chef | in progress | feature/7 (GitHub, local worktree)", claimed)
+        self.assertIn("PR #9 (draft)", claimed)
+        self.assertIn("PR #12 (auto-merge)", claimed)
+        self.assertNotIn("guest", claimed)
+        self.assertIn("guest:feature/7", others)
+        self.assertIn("PR #11 (open)", others)
+
+    def test_status_never_reports_a_free_issue_after_a_failed_lookup(self):
+        self.api.side_effect = [[{"number": 7}], []]
+        with patch.object(kitchen, "git", side_effect=[RuntimeError("offline")]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(RuntimeError):
+            kitchen.status()
+        self.assertEqual(out.getvalue(), "")
 
     def test_add_issue_context_without_overwriting_reviewers(self):
         issue = {"labels": [{"name": "delivery"}, {"name": "feature"}, {"name": "in progress"}],

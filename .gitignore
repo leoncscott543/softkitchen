@@ -1,4 +1,5 @@
 # Local configuration and editor state
+.codex-attachments/
 .env
 .env.*
 !.env.example

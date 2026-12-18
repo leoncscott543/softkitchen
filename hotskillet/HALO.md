@@ -6,6 +6,21 @@
 
 I'd like to point an agent at the failed build and ask that question once. Three pieces of context make a pretty good answer. They live in three different places.
 
+## Try both answers
+
+Use Python 3.11+, Clang and a trusted [Halo download](../README.md#try-halo). From the repository root, substitute the path to the executable on your machine.
+
+```sh
+python -B scripts/missing_input.py ./Halo.exe
+python -B scripts/missing_input.py ./Halo.exe --with-log
+```
+
+Each invocation makes its own disposable C project, watches two README edits, restores revision three and tries to compile it. It then removes the project and starts two fresh readers. Each reader gets the restored files, the reported change, the earlier output and the identity of this attempt. The first also gets the failed build log. The second has to explain the missing header without it.
+
+By default you see the second answer. Add `--with-log` to see the first, or `--json` to inspect the fields. The [check](../scripts/missing_input.py) compares both answers from the **same** attempt. Only the compiler diagnostic should disappear. The original contents stay unknown in both.
+
+The [reader](explain.py) recognizes one missing quoted include in this example. It reads its input from standard input. This exercises the choice of evidence with a deterministic program. The language model, retrieval service, permission system and shared cache described below are still design work.
+
 ## What the agent gets
 
 Here's a proposed Hot Skillet query. The subject identifies the project, the saved revision and the particular attempt to build the restored copy. Two people could restore the same revision and get different results.

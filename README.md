@@ -34,7 +34,7 @@ That's the ambition behind [the Software Singularity](SINGULARITY.md). [Halo](ha
 
 **One app, `Halo.exe`. One file for each project, like `hello-world.halo`.**
 
-Open `Halo.exe` on Windows. On Linux or macOS, run `sh ./Halo.exe` in a terminal. Paste the path to a trusted project and press Enter. A blank line selects the current directory. Halo uses the project's installed tools to build and run it, then watches for edits.
+Open `Halo.exe` on Windows. On Linux or macOS, run `chmod u+x ./Halo.exe && sh ./Halo.exe` in a terminal. The download can lose its execute permission. Paste the path to a trusted project and press Enter. A blank line selects the current directory. Halo uses the project's installed tools to build and run it, then watches for edits.
 
 When the first detected program starts, its `.halo` file appears beside the source. Save an edit in your editor and watch what happens. Press Enter to stop. Next time, give Halo the folder or the document. On Windows you can drag the document onto the app.
 

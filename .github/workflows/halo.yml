@@ -299,6 +299,9 @@ jobs:
         with:
           name: halo-distribution
           path: publish
+      - name: Restore execute permission after download
+        if: runner.os != 'Windows'
+        run: chmod u+x publish/Halo.exe
       - if: matrix.runner == 'windows-2025'
         shell: cmd
         run: scripts\test-msvc.cmd publish\Halo.exe

@@ -30,7 +30,21 @@ A separate test starts with an empty folder. It writes 10,000 files, each 64 byt
 | Read retries / reported gaps / lost hints | 0 / 0 / 0 | 41 / 2 / 0 |
 | Unresolved paths at the end | 0 | 0 |
 
-The two intervals overlap. The Linux run kept two gaps in history while the current file index recovered both paths. This checks convergence and stream delivery. Rapid edits can coalesce, transient reads can still fail, and the watcher cannot prove that it saw every intermediate state.
+The two intervals overlap. The Linux run kept two gaps in history while the current file index recovered both paths. These initial runs used a 4,096-hint queue. This checks convergence and stream delivery. Rapid edits can coalesce, transient reads can still fail, and the watcher cannot prove that it saw every intermediate state.
+
+### How much room should a burst get?
+
+The static Linux x86-64 build with musl exposed queue pressure on the same 10,000-file test. All trials recovered the final files. The original queue overflowed in one of five repeats. It reported 3,160 lost hints in that run, then reconciled. We compared it with a larger bounded channel, plus three ways to coalesce by path. The times below cover writing, observing and draining. The runs were sequential, so system load and write rate can vary between groups.
+
+| Trial | Runs | Median ms | Slowest ms | Runs with lost hints |
+| --- | ---: | ---: | ---: | ---: |
+| Original 4,096 hints and up to 4,096 per batch | 5 | 577 | 1,227 | 1 |
+| Shared set of 4,096 pending paths | 7 | 712 | 1,351 | 1 |
+| Original channel with a reusable sorted vector | 8 | 1,127 | 1,310 | 6 |
+| Two growing vectors, up to 16,384 queued paths | 9 | 746 | 779 | 0 |
+| **16,384 hints and up to 1,024 per batch** | **9** | **615** | **663** | **0** |
+
+We chose the last configuration. The producer has room to run while the reader sorts a smaller set. This spends more memory on the queue to reduce stalls during a burst. A one-shot listing reserves no channel slots. Larger bursts can still overflow. The loss counter and reconciliation remain necessary.
 
 ## What fits in a nanosecond budget?
 

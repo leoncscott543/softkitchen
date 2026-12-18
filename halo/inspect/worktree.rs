@@ -17,6 +17,10 @@ use std::{
 
 const FILE_LIMIT: u64 = 64 << 20;
 const SETTLE: Duration = Duration::from_millis(25);
+// Leave room for producers during a burst. Only the smaller working set
+// needs sorting and coalescing before we return to the queue.
+const HINT_CAPACITY: usize = 16_384;
+const HINT_BATCH: usize = 1_024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
@@ -310,6 +314,16 @@ impl Tree<'_> {
         Ok(())
     }
 
+    fn refresh(&mut self, missed: usize) -> Result<(), String> {
+        if missed != 0 {
+            self.feed.lost.fetch_add(missed, Ordering::Relaxed);
+            self.feed.gap("worktree", "notification-loss")?;
+        }
+        // A lost hint can be the only evidence of a same-size replacement
+        // on a filesystem with a coarse timestamp. Read through matching stamps.
+        self.scan(missed != 0)
+    }
+
     fn reconcile(&mut self, events: BTreeSet<PathBuf>) -> Result<(), String> {
         if !self
             .root
@@ -320,6 +334,9 @@ impl Tree<'_> {
         }
         let mut rescan = false;
         for full in events {
+            if self.feed.stopping() {
+                return Ok(());
+            }
             let Ok(path) = full.strip_prefix(self.root) else {
                 rescan = true;
                 continue;
@@ -413,7 +430,9 @@ pub(super) fn watch(
         incomplete: false,
         arrivals: None,
     };
-    let (tx, rx) = std::sync::mpsc::sync_channel::<PathBuf>(4096);
+    let native = cfg!(any(windows, target_os = "linux", target_os = "macos"));
+    let capacity = if native && !once { HINT_CAPACITY } else { 0 };
+    let (tx, rx) = std::sync::mpsc::sync_channel::<PathBuf>(capacity);
     let lost = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let watcher = if once {
@@ -464,16 +483,12 @@ pub(super) fn watch(
         }
         if let Ok(path) = rx.recv_timeout(SETTLE) {
             let mut events = BTreeSet::from([path]);
-            events.extend(rx.try_iter().take(4095));
+            events.extend(rx.try_iter().take(HINT_BATCH - 1));
             tree.reconcile(events)?;
         }
         let missed = lost.swap(0, Ordering::Relaxed);
         if missed != 0 || last.elapsed() >= tick {
-            if missed != 0 {
-                feed.lost.fetch_add(missed, Ordering::Relaxed);
-                feed.gap("worktree", "notification-loss")?;
-            }
-            tree.scan(missed != 0)?;
+            tree.refresh(missed)?;
             last = Instant::now();
         }
         if tree.changed {
@@ -483,4 +498,45 @@ pub(super) fn watch(
     }
     drop(tx);
     Ok(())
+}
+
+#[test]
+fn notification_loss_forces_a_read_even_when_the_stamp_matches() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("halo/fixtures/dinner")
+        .canonicalize()
+        .unwrap();
+    let path = PathBuf::from("main.c");
+    let file = root.join(&path);
+    let now = fs::read(&file).unwrap();
+    let feed = Feed::new().unwrap();
+    let mut tree = Tree {
+        root: &root,
+        feed: &feed,
+        seen: BTreeMap::from([(path, Stamp::from(&file.symlink_metadata().unwrap()))]),
+        changed: false,
+        incomplete: false,
+        arrivals: None,
+    };
+    // Model an earlier file with exactly the same metadata. Leave the fixture alone.
+    let old = feed
+        .pool
+        .write()
+        .unwrap()
+        .put("main.c", "c", &vec![b' '; now.len()])
+        .unwrap();
+    tree.refresh(0).unwrap();
+    assert_eq!(feed.pool.read().unwrap().head("main.c"), Some(old));
+    tree.refresh(3).unwrap();
+    let p = feed.pool.read().unwrap();
+    let head = p.head("main.c").unwrap();
+    assert_ne!(head, old);
+    assert_eq!(p.bytes(head).unwrap().to_vec(), now);
+    assert_eq!(p.bytes(old).unwrap().to_vec(), vec![b' '; now.len()]);
+    assert_eq!(feed.lost.load(Ordering::Relaxed), 3);
+    assert_eq!(p.stats().path_gaps, 0);
+    assert_eq!(
+        p.count(&halo_core::Query::parse("kind=gap type=notification-loss").unwrap()),
+        1
+    );
 }

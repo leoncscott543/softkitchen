@@ -1,6 +1,6 @@
 # A skills library for Kitchen
 
-Kitchen can borrow [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/4612556/pstack) while we learn which tools people want here. The [Open Factory port](https://github.com/itsmekeyan/open-factory/tree/0b44aaf311e15a24b6a19bd5449ff7b6579e155e) packages 52 skills for Codex and Claude Code. We pin its source as a Git submodule so an upstream edit cannot silently change a workflow.
+Kitchen can borrow [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/46125561306434d8a1d7745d540d8932ab0cd2a2/pstack) while we learn which tools people want here. The [Open Factory port](https://github.com/itsmekeyan/open-factory/tree/0b44aaf311e15a24b6a19bd5449ff7b6579e155e) packages 52 skills for Codex and Claude Code. We pin its source as a Git submodule so an upstream edit cannot silently change a workflow.
 
 ## Try it in this checkout
 

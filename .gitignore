@@ -9,7 +9,10 @@ Thumbs.db
 
 # Local builds and captures
 target/
+artifacts/
+__pycache__/
 build/
 captures/
+*.halo
 *.pdb
 *.dmp

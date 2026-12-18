@@ -1,0 +1,50 @@
+{
+  "native": [
+    {
+      "runner": "ubuntu-24.04",
+      "target": "x86_64-unknown-linux-gnu",
+      "require_languages": "1"
+    },
+    {
+      "runner": "ubuntu-24.04-arm",
+      "target": "aarch64-unknown-linux-gnu"
+    },
+    {
+      "runner": "macos-15",
+      "target": "aarch64-apple-darwin"
+    },
+    {
+      "runner": "macos-15-intel",
+      "target": "x86_64-apple-darwin"
+    },
+    {
+      "runner": "windows-2025",
+      "target": "x86_64-pc-windows-msvc",
+      "suffix": ".exe"
+    },
+    {
+      "runner": "windows-2025",
+      "target": "i686-pc-windows-msvc",
+      "suffix": ".exe"
+    },
+    {
+      "runner": "windows-11-arm",
+      "target": "aarch64-pc-windows-msvc",
+      "suffix": ".exe"
+    }
+  ],
+  "static": [
+    {"target": "x86_64-unknown-linux-musl", "cpu": "x86_64"},
+    {"target": "i686-unknown-linux-musl", "cpu": "i386"},
+    {"target": "aarch64-unknown-linux-musl", "cpu": "aarch64"},
+    {"target": "arm-unknown-linux-musleabihf", "cpu": "arm"},
+    {"target": "armv7-unknown-linux-musleabihf", "cpu": "arm"},
+    {"target": "riscv64gc-unknown-linux-musl", "cpu": "riscv64"}
+  ],
+  "android": [
+    {"target": "aarch64-linux-android", "clang": "aarch64-linux-android"},
+    {"target": "armv7-linux-androideabi", "clang": "armv7a-linux-androideabi"},
+    {"target": "i686-linux-android", "clang": "i686-linux-android"},
+    {"target": "x86_64-linux-android", "clang": "x86_64-linux-android"}
+  ]
+}

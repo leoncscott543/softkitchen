@@ -1,12 +1,20 @@
 # Halo architecture
 
-[Softkitchen](../README.md) · [Software Singularity](README.md#software-singularity) · [Run the kernel](KERNEL.md) · [Native experiment](EXPERIMENT.md)
+[Softkitchen](../README.md) · [The Software Singularity](../SINGULARITY.md) · [Run the kernel](KERNEL.md)
 
 > A real-time source, data, and runtime singularity of software.
 
-**Design direction, revision 2.** The law of continuity and the five layers guide implementation. This revision connects the first working build loop to the proposed model for incremental views.
+**Design direction.** Halo should let a person and their agents work on the same living product. A person can start with something they feel while using it, follow the decisions that shaped it as far as the evidence allows, change one of those decisions and feel the difference. The architecture has to keep that whole journey connected while other work continues.
 
-**Implemented today.** The [Rust kernel](KERNEL.md) compiles one C file, replaces the product only after a successful build, runs it, and exits. The [smoke test](test_kernel.py) exercises this boundary. A failed compile leaves the previous binary intact. A bad run can still replace a good binary. The persistent daemon, viability checks, provenance store, and live queries below remain proposals.
+**Implemented today.** The [first kernel](KERNEL.md) builds and runs a single C file. The [terminal supervisor](RELEASE.md) watches the project, runs its toolchain and starts a fresh process after a successful build or syntax check. A failed check leaves a running process alone. An explicit `--exec` command skips that check. The [terminal tests](test_cli.py) cover this boundary.
+
+### The project document
+
+The executable supplies the engine. A [`.halo` document](document.rs) carries the project's identity and editable history between sessions. On the first successful launch in automatic watch mode, Halo creates a local [redb store](store.rs) with a random 128-bit project ID. One transaction adds a revision, its relative path index and any new SHA-256-addressed file bodies. Unchanged files share storage. Consecutive identical snapshots with the same outcome reuse a revision. A later failed check can preserve the draft and leave the previous process running.
+
+Each revision records a wall-clock timestamp and whether the launch succeeded. This is evidence of what the supervisor saw. The file snapshot precedes compilation, and a process can fail after it starts. The document cannot yet prove which bytes the compiler consumed, restore process memory or certify a viable version.
+
+When the source is present, the working files take precedence. Open a document in an empty folder to recreate its latest snapshot. Use `--restore` with a new directory and a revision number to recover an earlier draft without running it. The persistent daemon, richer provenance, viability checks, rollback after activation and live queries below remain proposals.
 
 ## The law of continuity
 
@@ -14,7 +22,7 @@
 
 Halo exists before the product can run. It can index an incomplete draft, compile individual fragments, and supply simulated inputs where a dependency is missing. A viewport must distinguish those results from observations of the product itself.
 
-**Birth** is the first time the actual binary passes the project's definition of a viable run. For a music editor, that might mean opening a score, playing a note, and saving a change. Halo records that first working version and takes responsibility for its recovery.
+**Birth** is the first time the actual binary passes the project's definition of a viable run. For an editor, that might mean opening a project, saving an edit and reading it back. Halo records that first working version and takes responsibility for its recovery.
 
 From then on, the product has a continuing identity. Each binary has its own digest. Each execution has its own run ID. The process can stop, the machine can restart, and the implementation can change without the product starting its history over.
 
@@ -26,7 +34,7 @@ From then on, the product has a continuing identity. Each binary has its own dig
 | **2. Engine** | Run a persistent project daemon. Schedule builds, link what is ready, run candidates, and supervise transitions between working versions. |
 | **3. Memory** | Maintain the indexed history shared by the engine and its readers. Use Arrow-compatible buffers for columnar data and specialized storage for live updates. |
 | **4. View** | Let humans and agents inspect the same evidence. Use DataFusion for analytical queries and direct subscriptions for time-sensitive observations. |
-| **5. Product** | The actual working binary that emerges from the Engine. This is the instrument you play. |
+| **5. Product** | The actual working binary that emerges from the Engine. |
 
 The fifth layer sits **inside** the other four. Halo surrounds the product across time, including the intervals when no process is running. A hook inside the binary is one point of contact. Halo can also work alongside it through a companion process and outside it through the build system, retained artifacts, and history.
 
@@ -43,7 +51,7 @@ History        birth       failure           promotion         reversion
 - **Promote deliberately.** Change the accepted version only after the candidate passes its viability checks and activation succeeds. Keep the previous executable, required dependencies, configuration, and compatible data recoverable throughout the transition.
 - **Revert without erasing.** Selecting a retained version adds a new event to the same history. In the example above, A is running again while the editor still contains B.
 
-Suppose B upgrades a score to a format A cannot read, then crashes. Keeping A's binary alone would leave the musician stranded. Test the migration on a copy or preserve a compatible checkpoint before B touches the working score. Reverting code and restoring user data are separate decisions. Never silently discard newer work.
+Suppose B upgrades a project to a format A cannot read, then crashes. Keeping A's binary alone would leave the project inaccessible. Test the migration on a copy or preserve a compatible checkpoint before B touches the original. Reverting code and restoring user data are separate decisions. Never silently discard newer work.
 
 Continuity promises a way to run the product again. Resuming the exact live session requires additional checkpoint support. If a required external service disappears, Halo must identify the missing dependency and report that recovery is unverified.
 
@@ -51,7 +59,7 @@ Continuity promises a way to run the product again. Resuming the exact live sess
 
 **State is what exists. Change is what we compute. History is what we preserve.**
 
-Suppose a viewport asks how many grid positions disagree in the accepted build. We want to ask once and keep the answer current. A failed edit belongs in the build history, yet it should generate no change in that answer.
+Someone using A should be able to keep their place while an agent works on B. A failed build changes the agent's diagnostics and the project history. The answer to “What am I using?” stays the same.
 
 The proposal borrows [DBSP's incremental view maintenance model](https://arxiv.org/abs/2203.16684). Each logical step brings a batch of changes. The maintained answer after applying the output changes must equal a fresh evaluation of the query over the same input snapshot.
 
@@ -60,27 +68,15 @@ inputs[t] = inputs[t-1] + delta_inputs[t]
 view[t]   = view[t-1]   + delta_view[t]   = query(inputs[t])
 ```
 
-For a fixed test suite, join the accepted version to its selected complete measurement. Keep the version in the result even when its measurement is missing. In the [jumping note experiment](EXPERIMENT.md), A uses a release bias of four and B uses three. The counts below come from the native experiment. The transitions are a proposed test sequence.
-
-| Event | Change to the current view | Visible answer |
-| --- | --- | --- |
-| No accepted version | None | No product yet |
-| A becomes viable | Add (A, unknown) | A, unmeasured |
-| A finishes all 4,096 comparisons | Replace (A, unknown) with (A, 512) | A, 512 |
-| The next draft fails to compile | None | A, 512 |
-| B measures zero disagreements as a candidate | None | A, 512 |
-| Promote B | Replace (A, 512) with (B, 0) | B, 0 |
-| Revert to A | Replace (B, 0) with (A, 512) | A, 512 |
-
-Publish a replacement as one logical step. In [DBSP's weighted collections](https://docs.rs/dbsp/latest/dbsp/tutorial/index.html), the old row carries weight `-1` and the new row `+1`. Retracting a row from the current answer leaves both measurements and the transition history intact. Zero means a complete suite found no disagreements. Missing or partial evidence must remain distinguishable from zero.
+When B becomes active, publish the change of version and its associated evidence in one logical step. Missing or partial measurements stay visible as such. A zero count requires a complete measurement over the stated scope. In [DBSP's weighted collections](https://docs.rs/dbsp/latest/dbsp/tutorial/index.html), the old row carries weight `-1` and the new row `+1`. Retracting A from the current answer leaves its history intact.
 
 The **Engine** decides when a version becomes active and supplies that change to the circuit. **Memory** retains the evidence and can expose Arrow batches. **View** can use DataFusion for a fresh query, an incremental circuit for a standing question, or a direct subscription for one value. These are different access paths within the same five layers.
 
-Before adopting the [Rust DBSP runtime](https://docs.rs/dbsp/), compare a maintained view against full recomputation after every step above. Measure update latency, retained memory, and downstream changes per input. A single edit can affect many results. A compact input delta alone gives no speed guarantee.
+The cost of maintaining a view depends on update latency, retained memory and the number of answers a single edit can change. The [Rust DBSP runtime](https://docs.rs/dbsp/) is one candidate.
 
 ## Kernel design
 
-The [jumping note](EXPERIMENT.md) gives the kernel a harder question than the hello fixture. **Why did the note jump from 96 to 104 when I lifted my finger?** The input stayed at tick 100. Can we explain that jump while a different build of the same code is live in the same process?
+**What connects the experience under my hands to the software that made it happen?** The kernel needs to preserve that connection in both directions, even after the source has changed and a different version is running.
 
 ### 1. Put the boundary at the loaded code
 
@@ -108,14 +104,14 @@ An adapter can start with opaque build inputs and outputs. A richer adapter can 
 
 ### 2. Give each kind of identity its own lifetime
 
-The grid example has one source file, two build recipes, two loaded images, and many calls. Treating any of those identities as interchangeable would give a convincing but wrong answer.
+One source file can contribute to many builds. One binary can be loaded many times. Each call has its own place in the history of a run.
 
 | Record | Identity and contents | Why it matters |
 | --- | --- | --- |
 | Product | Stable product ID and a history of accepted versions | A reversion changes the active version while preserving the product's lineage. |
 | Accepted version | Artifact references, launch requirements, compatibility information, and viability evidence | Recovery needs the conditions under which the product worked. |
 | Source snapshot | Immutable file contents and paths, including generated inputs | An unsaved edit can coexist with the source that shipped. |
-| Build action | Invocation ID, input digests, toolchain, target, flags, relevant configuration, output digests | A change in `RELEASE_BIAS` changes behavior without touching the file. |
+| Build action | Invocation ID, input digests, toolchain, target, flags, relevant configuration, output digests | A compiler option can change behavior while the source stays the same. |
 | Artifact | Digest of the actual bytes, format, size | Identical bytes can be shared across distinct build histories. |
 | Code range | Artifact ID, coordinate system, half-open interval `[start, end)` | File offsets, section offsets, and image-relative addresses have different meanings. |
 | Mapping | Address-space instance, load generation, address range, image reference, validity interval | An unload can free the same address for unrelated code. |
@@ -131,7 +127,7 @@ For the first native adapter, resolve a call in this order.
 3. Look up code ranges and matching debug information for that exact artifact. Keep every supported source candidate, including inlined callers.
 4. Follow the recorded build action to its inputs. If several invocations produced the same bytes and the launch record cannot distinguish them, keep the ambiguity.
 
-In the experiment, the same `0x1010` RVA and the same source line fit **both** builds. The association between the loaded image and its build is what distinguishes the two answers. If that association is missing, the query must say so.
+Two builds can share a source location and an image-relative address. If the link from the loaded image to its build is missing, the query must say so.
 
 ### 3. Preserve transformations while they happen
 
@@ -172,14 +168,7 @@ A live viewport needs to distinguish the draft being edited, the build being exa
 
 A bookmark binds a query to a run, artifact references, and stream positions. A person and an agent can open the same bookmark while live data continues to arrive. If the backing evidence expires, the bookmark reports what is gone. It never silently switches to the newest build.
 
-For example, an editor and an agent could request the same gesture. Both should be able to distinguish these four statements even if their interfaces look completely different.
-
-| Claim | How Halo would know |
-| --- | --- |
-| The two calls received 100 and returned 96 and 104. | Direct call observations, paired by a gesture ID. |
-| The loaded build passed `-DRELEASE_BIAS=4`. | A captured build command linked to the loaded artifact. |
-| The same input would return 96 with a bias of three. | A measured result from the comparison run, kept separate from the original. |
-| The musician wanted the earlier beat. | Unknown unless the musician supplied that preference. |
+A trace can show what a person did. An agent can suggest why. When a person chooses to record what they wanted, keep their words alongside the moment they refer to and distinguish them from the agent's interpretation. Leave room for them to change their mind.
 
 ### 5. Design memory around the work
 
@@ -195,23 +184,21 @@ The low-latency design borrows a constraint from high-frequency trading. Keep al
 | Traversal | Forward and reverse adjacency indexes, address interval indexes | Walk from a call to source and from a source edit to affected builds. |
 | History | Content-addressed artifacts, sealed segments, checkpoints | Reopen retained evidence without keeping the entire project in RAM. |
 
-For the note experiment, one analytical batch might look like this. The IDs are illustrative.
-
-```text
-  gesture_id     [  7,   7,   8,   8 ]
-  image_id       [ 41,  41,  52,  52 ]
-  operation      [  P,   R,   P,   R ]     P = preview, R = release
-  input_tick     [100, 100, 100, 100 ]
-  result_tick    [ 96, 104,  96,  96 ]
-```
-
-A point lookup should find gesture 7 without scanning the batch. A vectorized comparison should read only the necessary columns. Pair calls by run, gesture, and image identity, even if other threads interleave events. If a gesture produces many previews, record which preview was on screen at release. The order of adjacent rows is incidental.
+An index should take a person straight to a single observation. An agent comparing many observations should be able to read only the columns it needs. Both rely on the same explicit relationships, even when events from different producers arrive interleaved.
 
 **Publication.** The producer writes a complete record before publishing its sequence. A consumer drains it, feeds live subscribers, and seals batches by size or age. Publish each sealed batch with a consistent index version. Readers crossing the boundary between indexed and recent data use sequence numbers to prevent omissions or double counting.
 
 **Overload.** On the normal observation path, the product must never wait for a slow reader. If the ring fills, count drops and expose the affected sequence range. If mapping history is lost, stop attributing affected addresses until a trustworthy mapping snapshot arrives. A separately selected recording mode may slow an isolated run to preserve evidence.
 
 **Budget.** At a hypothetical 32 bytes per record and one million records per second, a 64 MB ring holds two seconds of undrained events before metadata. That is a sizing calculation. Actual capacity, latency, and probe cost need measurements. Budget live buffers, pinned history, indexes, and artifacts separately. Expiring telemetry must never evict the last recoverable version.
+
+#### Measure the cost of observation from the first prototype
+
+**Design commitment.** Treat the time and memory Halo takes from the product as part of the design. Run the same workload with observation off, with capture alone and with indexing enabled. Report product slowdown, time per event, bytes per stored relationship, delay until a query can see the event, and any lost records. A faster trace that quietly drops half the events fails this comparison.
+
+Consider one instruction executed a million times. Preserve a million distinct observations if the capture contract calls for them. Store the evidence linking that code range to its source once per applicable build. Let the observations refer to it through the correct mapping and generation. Reusing an address after an unload must never connect a new event to the previous occupant.
+
+**First experiment.** Start with uncompressed chunks of typed columns and 64-byte-aligned buffer starts. Measure padding separately. A logical ID must survive moving or re-encoding its data. Compare direct IDs with compact indexes local to a chunk, including the cost of the lookup table. Then try [Vortex encodings](https://docs.vortex.dev/concepts/arrays) on the same data. Count any copying and decoding required to serve the same queries. Chunk size, allocator, compression policy and the choice of an internal array library remain open.
 
 ### 6. Let the twin diverge explicitly
 
@@ -221,28 +208,21 @@ A viewport can inspect a recording, subscribe to live changes, or request an int
 
 Changing a running product is a later capability. It requires a compatible calling convention and state layout, a safe transition point, and a recovery plan. If those conditions are unknown, use a fresh instance.
 
-### 7. Choose the stack by experiment
+### 7. Keep the implementation choices open
 
 | Boundary | First candidate | Question to settle |
 | --- | --- | --- |
 | Kernel and adapters | Rust with a small versioned C ABI for native adapters | Can ownership, buffer lifetimes, and error handling stay explicit across languages? |
 | Build lineage | C, Clang, LLVM IR, LLD, debug metadata | Which edges can we establish without a compiler fork? |
-| Loaded code | Windows x64 PE/COFF for the current fixture, then Linux x86-64 ELF | Which identities and queries survive a different loader and binary format? |
-| Second compiler | GCC on the same Linux fixture | Can the kernel keep its contract without depending on LLVM-specific IDs? |
+| Loaded code | Windows x64 PE/COFF and Linux x86-64 ELF | Which identities and queries survive a different loader and binary format? |
+| Second compiler | GCC on Linux | Can the kernel keep its contract without depending on LLVM-specific IDs? |
 | Batch analysis | [Arrow-compatible buffers](https://arrow.apache.org/docs/format/Columnar.html) and [DataFusion table providers](https://datafusion.apache.org/library-user-guide/custom-table-providers.html) | Where do conversion, indexing, and ownership costs show up? |
 | Continuous views | DBSP-style incremental maintenance | For which queries does retained state earn its memory cost? |
 
-A custom ISA, VM, language, or compiler fork becomes interesting when a specific experiment identifies a missing capability. The kernel should have a useful answer for a project we cannot recompile.
+A custom ISA, VM, language, or compiler fork becomes interesting when we can name a capability it would give the person making the software. The kernel should also have a useful answer for a project we cannot recompile.
 
-## What would prove the next stage?
+## What the architecture owes the person making the product
 
-First, link the [hello run](KERNEL.md#where-did-the-addition-go) to the exact source, compiler invocation, intermediate representation, and executable that produced it. A second invocation with the same flags is useful for comparison but cannot establish that lineage. Then use the two-image experiment to test the harder cases.
-
-1. **Ingest the fixture.** Record both builds and their actual inputs. Resolve an observation at tick 100 back to the right definition even with both DLLs loaded. Navigate forward from that definition to the affected calls.
-2. **Make the answer portable.** Reopen one bookmark from two clients. Rebuild the source and verify the old bookmark still yields the original evidence.
-3. **Try to break attribution.** Remove debug data, reuse an address, delay an index, drop a mapping event, and interleave producers. Require explicit gaps or ambiguity wherever a link cannot be justified.
-4. **Measure the observer.** Compare the native workload alone, capture enabled, capture plus indexing, and capture with a stalled reader. Hold the workload and machine configuration fixed. Report event rate, lost ranges, memory per retained event, application p50/p99 latency, time to first visible result, and indexing lag.
-5. **Test continuity.** Accept A, break the build, restart Halo, and launch A from retained artifacts while the draft is still broken. Make B fail during a score migration and check that A still opens the original. Then promote a working B and revert to A. Verify that the product ID stayed constant, each launch received a new run ID, and both transitions remain visible.
-6. **Return to the instrument.** Let someone select the jumping note and compare two versions without naming a DLL or reading assembly. Let them descend to the instruction and build evidence if they choose.
-
-The test driver in the [experiment](EXPERIMENT.md) measures correctness only. A performance test needs a native workload long enough to separate observer cost from Python call overhead. No latency or throughput target is a measured result yet.
+- **A shared point of reference.** When I say “this,” my agents and I should be able to return to the same moment, even after the product has moved on.
+- **A choice of depth.** I should be able to follow a decision from the interface through source, compiler, binary and machine instructions, see where the evidence runs out, and return to the work without losing my place.
+- **A hand in the work.** I can change a decision myself or work on it with an agent. Either way I want to experience the result in the product, keep what works and have a way back.

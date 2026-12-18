@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Halo
+Comment=Build and watch a local project
+Terminal=true
+Icon=utilities-terminal
+Exec=bash -c "test -f \\"\\$1\\" && exec \\"\\$(dirname \\"\\$1\\")/halo\\"" halo %k

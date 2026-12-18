@@ -1,10 +1,12 @@
 # The first Halo kernel
 
-[Softkitchen](../README.md) · [Why Halo](README.md#why-halo) · [Architecture](ARCHITECTURE.md) · [Rust source](main.rs) · [C product](fixtures/hello.c)
+[Softkitchen](../README.md) · [Why Halo](README.md#why-halo) · [Architecture](ARCHITECTURE.md) · [Rust source](main.rs) · [C product](../hello-world/main.c)
 
 **Can Halo start before the product exists, build it from source, and stay with it until it exits?**
 
 Yes, for one C file and one run at a time. The Rust executable owns that lifecycle. The C executable owns the behavior you experience, right down to the spaces in `Hello World ! 1+ 1 = 2`.
+
+For a continuous session, use the [portable Halo CLI](RELEASE.md). This walkthrough keeps the original one-file experiment reproducible.
 
 ## Run it
 
@@ -21,7 +23,7 @@ Hello World ! 1+ 1 = 2
 
 That first command creates the output directory. The second builds the Rust host and starts it. Only Halo invokes the C compiler. Keep the host in `build/` because it resolves the source relative to its own executable.
 
-Now edit the message in [`hello.c`](fixtures/hello.c), save, and run just the host again.
+Now edit the message in [`hello-world/main.c`](../hello-world/main.c), save, and run just the host again.
 
 ```powershell
 .\build\hello_halo.exe
@@ -29,12 +31,14 @@ Now edit the message in [`hello.c`](fixtures/hello.c), save, and run just the ho
 
 Clang reads your edit on the next launch. The Rust host stays the same. It exits after the product exits, so there is no file watcher to stop.
 
+The [standalone C project](../hello-world/CMakeLists.txt) builds from the same source with `cmake -S hello-world -B build/standalone` followed by `cmake --build build/standalone`. Halo calls Clang directly and does not need CMake.
+
 ## What one launch does
 
 ```text
 hello_halo.exe    Rust host
   |
-  +-- clang       compiles and links ../halo/fixtures/hello.c
+  +-- clang       compiles and links ../hello-world/main.c
   |     |
   |     +-- failure    report diagnostics and stop
   |     +-- success    hello-<host-pid>.exe
@@ -78,12 +82,12 @@ Seeing `2` on the console tells us what appeared. To find out when the addition 
 ```powershell
 $clang = 'C:\Program Files\LLVM\bin\clang.exe'
 if (-not (Test-Path -LiteralPath $clang)) { $clang = 'clang' }
-& $clang -std=c17 -O0 -S -emit-llvm halo/fixtures/hello.c -o - | Select-String 'call.*@printf'
+& $clang -std=c17 -O0 -S -emit-llvm hello-world/main.c -o - | Select-String 'call.*@printf'
 ```
 
 In the Windows x64 run with Clang 22.1.8, the call already passed the constant `i32 noundef 2`. Even at `-O0`, the expression had been folded by the time Clang produced LLVM IR. Looking for a runtime addition would miss the explanation.
 
-This command performs a separate inspection build. Halo does not yet capture IR from the invocation that produced the running binary. That distinction is the first provenance problem. The [jumping note experiment](EXPERIMENT.md) takes it further by keeping the exact IR used to build two different images from one source file.
+This command performs a separate inspection build. Halo does not yet capture IR from the invocation that produced the running binary. That distinction is the first provenance problem.
 
 ## Where this fits
 

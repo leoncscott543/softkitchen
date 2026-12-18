@@ -14,14 +14,14 @@ class KernelTest(unittest.TestCase):
         suffix = ".exe" if os.name == "nt" else ""
         with tempfile.TemporaryDirectory(prefix="halo smoke ") as tmp:
             root = Path(tmp)
-            source = root / "halo/fixtures/hello.c"
+            source = root / "hello-world/main.c"
             wrapper = root / "build" / ("hello_halo" + suffix)
             product = root / "build" / ("hello" + suffix)
             cwd = root / "elsewhere"
             cwd.mkdir()
             source.parent.mkdir(parents=True)
             wrapper.parent.mkdir()
-            shutil.copyfile(halo / "fixtures/hello.c", source)
+            shutil.copyfile(halo.parent / "hello-world/main.c", source)
             subprocess.run(
                 ["rustc", "--edition=2024", halo / "main.rs", "-o", wrapper],
                 cwd=cwd, check=True, timeout=60,

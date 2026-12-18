@@ -7,6 +7,8 @@ Review [the ten questions](../../../AGENTS.md#before-every-task) before starting
 
 Start with a real edit and the query that ought to see it. Keep the older ID in hand. The [pool](../../../halo/core/lib.rs) publishes immutable occurrences and mutable heads. A role, scope and witness belong to a claim. Look up the same claim ID in both directions. Compare the indexed answer with a fresh scan at the same watermark.
 
+Use [the typed reader](../../../halo/HORIZON.md) for both live and saved projects. Test a late claim, a cursor held through an edit and a foreign bookmark with `cargo test --locked --test horizon`. Run [the Core checks](../verify-halo/features/core.md) for both MCP tools. Keep tool arguments and schemas in the adapter. Only the launcher chooses a root or enables a compiler.
+
 Treat cache locality as the first low-level question at every stage. Measure the working set for an edit, one lookup, a scan and a frame. Separate CPU time from delivery through a filesystem, terminal or peer. Exercise identical content at different paths, a changed value, a failed update and an undo. Check the origin of a byte before attributing it to a tool. [The canon](../../../canon/connections.txt) distinguishes membership, correspondence and use.
 
 For a change to publication, hold a live prefix while another thread appends through a page boundary. Check addresses and bounds before and after catch-up. Run `MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --locked --lib live::` on Linux for the shared storage boundary. Exercise the full decoder queue and a disconnected reader. Keep formatting, queries, compression and I/O outside the writer lock.

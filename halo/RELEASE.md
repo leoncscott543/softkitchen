@@ -16,6 +16,8 @@ Try `find source=main.c:4` or `measure kind=instruction` in a plain session. `sa
 
 For a single pass, run `halo --core --once --save draft.core.halo hello-world` then `halo --core --open draft.core.halo --query "kind=file"`. Core snapshots use a separate format from restorable project documents. Keep the original source and project history.
 
+To [read from a trusted MCP client](HORIZON.md), have it launch `halo --mcp DIR` or `halo --mcp --open draft.core.halo` over stdio. Ask `halo_query` for `{"select":"state"}`, then give `halo_read` a returned `id` and the same `at`. The client can read all captured history and may pass it to a model. Choose a folder or image you are willing to share.
+
 For a trusted C or standalone Rust example, try `halo --core --build --query "kind=instruction" hello-world`. This compiles a temporary copy without launching the product. The compiler and linker run with your permissions. Source associations depend on debug information. Instruction bytes describe the recorded artifacts. Actual execution is outside the scope of Core.
 
 Treat the terminal and any captures as private. This mode includes generated files, skips common private names and links, and cannot detect every secret. It caps a worktree file at 64 MiB, unique payloads at 512 MiB and a session at eight million rows. Inspect `kind=gap` for missing observations and `kind=gap head` for paths that remain unresolved. A scan and filesystem notifications can miss intermediate edits.

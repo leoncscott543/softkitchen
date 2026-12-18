@@ -18,6 +18,7 @@ const HELP: &str = "Build and run a trusted local project. Watch for edits by de
   halo [--once] PROJECT [-- ARGS...]    Detect the entry point
   halo --core [--once] [--build] DIR    Inspect live data without running the product
        [--query FILTER] [--plain]       Select records or stream plain text
+       [--events FILE]                  Follow a private CPython opcode log
   halo --history FILE.halo              Show saved revisions
   halo --restore FILE.halo NEW_DIR [N]  Recover a copy at revision N or latest
   halo --readme [PATH]                  Read the guide or export it to a new file
@@ -65,6 +66,13 @@ impl Options {
                 opts.inspect.build = true;
             } else if arg == "--plain" {
                 opts.inspect.plain = true;
+            } else if arg == "--events" {
+                opts.inspect.events = Some(
+                    raw.next()
+                        .filter(|path| !path.is_empty())
+                        .ok_or("--events needs a trace file")?
+                        .into(),
+                );
             } else if arg == "--query" {
                 opts.inspect.filter = raw
                     .next()
@@ -94,7 +102,7 @@ impl Options {
             return Err("--core inspects data and does not run commands.".into());
         }
         if !opts.core && opts.inspect != inspect::Options::default() {
-            return Err("Use --core with --query, --build or --plain.".into());
+            return Err("Use --core with --query, --build, --events or --plain.".into());
         }
         Ok(Some(opts))
     }

@@ -1,0 +1,551 @@
+//! Construct strings only for visible rows. Keep each pane's scroll position
+//! independent so a moving stream cannot scroll a held source file.
+use super::{input::Action, pane::*, *};
+use crossterm::event::KeyCode::Char;
+use halo_core::Relation;
+use ratatui::{
+    buffer::Buffer,
+    style::{Color, Style},
+};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+pub(super) fn caption(p: &Pool, id: Id) -> String {
+    let r = p.get(id).unwrap();
+    if let Some((_, pc)) = p.location(id) {
+        view::assembly(p, r, pc)
+    } else {
+        view::subject(p, r)
+    }
+}
+
+pub(super) fn transfer(p: &Pool, id: Id, cut: u32) -> Option<(Id, &'static str)> {
+    p.incoming(id)
+        .chain(p.outgoing(id))
+        .filter(|e| e.number() <= cut)
+        .find_map(|e| {
+            let l = p.get(e)?.link?;
+            match l.relation {
+                Relation::Input if l.to == id && p.get(l.from)?.kind == Kind::Data => {
+                    Some((l.from, "←"))
+                }
+                Relation::Output if l.from == id && p.get(l.to)?.kind == Kind::Data => {
+                    Some((l.to, "→"))
+                }
+                _ => None,
+            }
+        })
+}
+
+pub(super) fn tag(p: &Pool, id: Id) -> &'static str {
+    let r = p.get(id).unwrap();
+    match (r.kind, r.ty) {
+        (Kind::Instruction, _) => "ASM",
+        (Kind::Operation, "execution") => "VM",
+        (Kind::Operation, "call") => "CALL",
+        (Kind::Operation, "run") => "RUN",
+        (Kind::Action, _) => "TOOL",
+        (Kind::Data, _) => "DATA",
+        (kind, _) => kind.as_str(),
+    }
+}
+
+pub(super) fn snippet(bytes: &halo_core::Bytes, start: usize, end: usize, max: usize) -> String {
+    let end = end.min(bytes.len()).min(start.saturating_add(max));
+    if start >= end {
+        return String::new();
+    }
+    let raw = bytes.slice(start..end).unwrap().to_vec();
+    let text = String::from_utf8_lossy(&raw);
+    view::clean(&text.trim_end_matches(['\n', '\r']).replace('\t', "    "))
+}
+
+impl Screen {
+    pub(super) fn window(
+        &mut self,
+        buf: &mut Buffer,
+        a: Rect,
+        pane: Pane,
+        pos: usize,
+        len: Option<usize>,
+    ) -> Range<usize> {
+        let n = a.height.saturating_sub(1) as usize;
+        if n == 0 {
+            return 0..0;
+        }
+        let start = &mut self.page.tops[pane as usize];
+        if pos < *start || pos >= start.saturating_add(n) {
+            *start = pos.saturating_sub(if pos < *start { 0 } else { n - 1 });
+        }
+        if let Some(total) = len {
+            *start = (*start).min(total.saturating_sub(n));
+            if total > n {
+                let thumb = (n * n / total).max(1);
+                let top = *start * (n - thumb) / (total - n);
+                for i in 0..n {
+                    let track = part(row(a, i as u16 + 1), a.width - 1, 1);
+                    let active = (top..top + thumb).contains(&i);
+                    put(
+                        buf,
+                        track,
+                        if active { "┃" } else { "│" },
+                        if active { QUIET } else { RULE },
+                    );
+                    self.hits.push((
+                        track,
+                        Action::Select(pane, i * (total - 1) / n.saturating_sub(1).max(1)),
+                    ));
+                }
+            }
+        }
+        *start..(*start + n).min(len.unwrap_or(usize::MAX))
+    }
+
+    pub(super) fn item(
+        &mut self,
+        buf: &mut Buffer,
+        r: Rect,
+        pane: Pane,
+        index: usize,
+        selected: bool,
+    ) -> (Rect, Color) {
+        let r = part(r, 0, r.width - 1);
+        self.bind(r, Action::Select(pane, index));
+        let active = selected && self.page.focus == pane;
+        if selected {
+            buf.set_style(r, Style::default().bg(if active { SELECT } else { TRACE }));
+            put(buf, r, if active { "›" } else { "·" }, FOCUS);
+        }
+        (rest(r, 2), if selected { FOCUS } else { TEXT })
+    }
+
+    pub(super) fn tree_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let n = self.tree.len();
+        self.title(buf, a, Pane::Tree, "FILES", "");
+        self.bind(part(row(a, 0), 2, 5), Action::Find);
+        if a.width >= 20 {
+            self.button(buf, part(row(a, 0), 8, 4), "find", QUIET, Action::Find);
+        }
+        for (x, label, k) in [(7, " − ", '-'), (4, " + ", '+')] {
+            if a.width >= 15 {
+                self.button(
+                    buf,
+                    part(row(a, 0), a.width - x, 3),
+                    label,
+                    QUIET,
+                    Action::Key(Char(k)),
+                );
+            }
+        }
+        let pos = self.tree.selected();
+        let visible = self.window(buf, a, Pane::Tree, pos, Some(n));
+        for (i, index) in visible.enumerate() {
+            let (r, ink) = self.item(buf, row(a, 1 + i as u16), Pane::Tree, index, index == pos);
+            let entry = self.tree.row(index).unwrap();
+            let levels = (r.width as usize / 4).min(12);
+            let guides = entry.guides(levels);
+            let guide = if entry.depth > levels {
+                format!("…{guides}")
+            } else {
+                guides
+            };
+            let indent = put(buf, r, guide, RULE);
+            let r = rest(r, indent);
+            let missing = entry
+                .id
+                .is_some_and(|id| p.get(id).unwrap().kind == Kind::Gap);
+            let glyph = if missing {
+                "! "
+            } else if entry.directory {
+                if entry.open { "▾ " } else { "▸ " }
+            } else {
+                ""
+            };
+            let label = if entry.path == "." {
+                "project".into()
+            } else {
+                view::clean(entry.path.rsplit('/').next().unwrap())
+            };
+            let used = put(buf, r, glyph, if missing { WARN } else { QUIET });
+            let area = rest(r, used);
+            let text = tail(&label, area.width);
+            put(buf, area, text, if missing { WARN } else { ink });
+            if entry.directory {
+                self.bind(part(r, 0, 2), Action::ToggleTree(index));
+            }
+        }
+        if n == 0 {
+            put(buf, rest(row(a, 1), 2), "Reading…", QUIET);
+        }
+    }
+
+    pub(super) fn source_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let Some(doc) = self.document.as_ref() else {
+            return;
+        };
+        let id = doc.id;
+        let binary = doc.binary;
+        let label = if binary { "FILE BYTES" } else { "SOURCE" };
+        let name = view::clean(p.get(id).unwrap().name.rsplit('/').next().unwrap());
+        self.title(
+            buf,
+            a,
+            Pane::Source,
+            &format!("{label}  {name}"),
+            &format!("#{}", id.number()),
+        );
+        let pos = self.page.line;
+        let doc = self.document.as_mut().unwrap();
+        let total = if doc.lines.bytes().len() <= 65536
+            || binary
+            || doc.range(pos + a.height as usize).is_none()
+        {
+            Some(doc.len())
+        } else {
+            None
+        };
+        if total == Some(0) {
+            put(buf, rest(row(a, 1), 2), "Empty file", QUIET);
+            return;
+        }
+        let visible = self.window(buf, a, Pane::Source, pos, total);
+        let digits = if binary {
+            6
+        } else {
+            visible.end.max(1).ilog10().max(1) as usize + 1
+        };
+        let mut extra = 0;
+        for (i, index) in visible.enumerate() {
+            if i as u16 + extra + 1 >= a.height {
+                break;
+            }
+            let (r, ink) = self.item(
+                buf,
+                row(a, i as u16 + extra + 1),
+                Pane::Source,
+                index,
+                index == pos,
+            );
+            let doc = self.document.as_mut().unwrap();
+            let Some(span) = doc.range(index) else { break };
+            let bytes = doc.lines.bytes();
+            let (n, text) = if binary {
+                let text = bytes
+                    .slice(span.clone())
+                    .unwrap()
+                    .chunks()
+                    .flatten()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (format!("{:06X}", span.start), text)
+            } else {
+                let mut start = span.start.saturating_add(self.page.column);
+                while start < span.end && bytes.byte(start).is_some_and(|b| b & 0xc0 == 0x80) {
+                    start += 1
+                }
+                (
+                    format!("{:>digits$}", index + 1),
+                    snippet(bytes, start, span.end, 4 * r.width as usize),
+                )
+            };
+            let x = put(buf, r, n, if index == pos { FOCUS } else { QUIET });
+            put(
+                buf,
+                rest(r, x),
+                if self.page.column > 0 {
+                    " ‹"
+                } else if index == pos {
+                    " ┊"
+                } else {
+                    "  "
+                },
+                RULE,
+            );
+            let body = rest(r, x + 2);
+            let fold = index == pos
+                && !binary
+                && text.width() > body.width as usize
+                && i as u16 + 2 < a.height;
+            if fold {
+                let mut used = 0;
+                let mut end = text
+                    .char_indices()
+                    .find_map(|(i, c)| {
+                        used += c.width().unwrap_or(0);
+                        (used > body.width as usize).then_some(i)
+                    })
+                    .unwrap_or(text.len());
+                if let Some(at) = text[..end].rfind(' ').filter(|&n| n >= end / 2) {
+                    end = at;
+                }
+                put(buf, body, &text[..end], ink);
+                let carry = rest(row(a, i as u16 + 2), 2);
+                put(buf, carry, "  └ ", QUIET);
+                put(
+                    buf,
+                    rest(carry, x + 2),
+                    tail(text[end..].trim_start(), body.width),
+                    ink,
+                );
+                self.bind(carry, Action::Select(Pane::Source, index));
+                extra = 1;
+            } else {
+                put(buf, body, text, ink);
+            }
+        }
+    }
+
+    fn raw_rows(&mut self, buf: &mut Buffer, a: Rect) {
+        let doc = self.document.as_mut().unwrap();
+        let Some(span) = doc.range(self.page.line) else {
+            self.title(buf, a, Pane::Flow, "FILE BYTES", "0 B");
+            return;
+        };
+        let label = if doc.binary {
+            "FILE BYTES".into()
+        } else {
+            format!("LINE {}   /   BYTES", self.page.line + 1)
+        };
+        self.title(buf, a, Pane::Flow, &label, &format!("{} B", span.len()));
+        let w = if a.width >= 46 {
+            8
+        } else if a.width >= 35 {
+            6
+        } else {
+            4
+        };
+        let pos = self.page.card.byte;
+        let count = a.height.saturating_sub(3) as usize;
+        let base = pos.saturating_sub(span.start).min(span.len() - 1) / w;
+        let top = base.saturating_sub(count.saturating_sub(1));
+        let bytes = self.document.as_ref().unwrap().lines.bytes().clone();
+        for (i, start) in (span.start + top * w..span.end)
+            .step_by(w)
+            .take(count)
+            .enumerate()
+        {
+            let line = rest(row(a, 1 + i as u16), 2);
+            put(buf, line, format!("+{start:06}"), QUIET);
+            for n in 0..w.min(span.end - start) {
+                let index = start + n;
+                let x = bytes.byte(index).unwrap();
+                let style = if index == pos {
+                    bold(FOCUS).bg(SELECT)
+                } else {
+                    Style::default().fg(TEXT)
+                };
+                let hex = part(line, (8 + 3 * n) as u16, 2);
+                let glyph = part(line, (9 + 3 * w + n) as u16, 1);
+                put(buf, hex, format!("{x:02X}"), style);
+                put(
+                    buf,
+                    glyph,
+                    if x.is_ascii_graphic() {
+                        x as char
+                    } else {
+                        '·'
+                    }
+                    .to_string(),
+                    style,
+                );
+                for r in [hex, glyph] {
+                    self.bind(r, Action::Select(Pane::Bytes, index));
+                }
+            }
+        }
+        let note = if self.document.as_ref().unwrap().binary {
+            "File offsets"
+        } else {
+            "No recorded mapping"
+        };
+        put(buf, rest(row(a, a.height - 1), 2), note, QUIET);
+    }
+
+    pub(super) fn flow_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let history = self.history_visible();
+        let n = self.count();
+        if !history && n == 0 && self.document.is_some() {
+            self.raw_rows(buf, a);
+            return;
+        }
+        let pos = self.page.choice;
+        let title = if history {
+            format!("HISTORY  /  {}", self.history.layer.name())
+        } else {
+            format!("LINE {}   /   FLOW", self.page.line + 1)
+        };
+        self.title(buf, a, Pane::Flow, &title, &format!("{n}"));
+        if history {
+            self.bind(row(a, 0), Action::Key(Char('v')));
+        } else if a.width >= 32 {
+            self.button(
+                buf,
+                part(row(a, 0), a.width - 13, 8),
+                "history",
+                QUIET,
+                Action::Key(Char('o')),
+            );
+        }
+        if n == 0 {
+            put(
+                buf,
+                rest(row(a, 2.min(a.height - 1)), 2),
+                "No matching events",
+                QUIET,
+            );
+            self.button(
+                buf,
+                rest(row(a, 4), 2),
+                "v  Change layer",
+                FOCUS,
+                Action::Key(Char('v')),
+            );
+            self.button(
+                buf,
+                rest(row(a, 5), 2),
+                "s  All Core records",
+                FOCUS,
+                Action::Key(Char('s')),
+            );
+            return;
+        }
+        let visible = self.window(buf, a, Pane::Flow, pos, Some(n));
+        for (i, index) in visible.enumerate() {
+            let (id, claim, file) = if history {
+                let step = self.history.row(index).unwrap();
+                (
+                    p.id(step.target).unwrap(),
+                    p.id(step.claim),
+                    p.id(step.file),
+                )
+            } else {
+                let w = self.matches[index];
+                (w.target, w.claim, None)
+            };
+            let (r, ink) = self.item(buf, row(a, i as u16 + 1), Pane::Flow, index, index == pos);
+            let last = index + 1 == n;
+            let fork = if last { "└─" } else { "├─" };
+            put(buf, r, fork, if index == pos { FOCUS } else { RULE });
+            let r = rest(r, 3);
+            let kind = tag(p, id);
+            let tone = if kind == "VM" || kind == "RUN" {
+                LIVE
+            } else if kind == "gap" {
+                WARN
+            } else {
+                QUIET
+            };
+            let used = put(buf, r, kind, tone);
+            let r = rest(r, used.max(4) + 1);
+            let badge = format!(" #{}", id.number());
+            let size = badge.len() as u16;
+            let mut text = caption(p, id);
+            if kind == "VM" {
+                if let Some((datum, arrow)) = transfer(p, id, self.painted) {
+                    let name = view::clean(p.get(datum).unwrap().name);
+                    let op = text
+                        .split_whitespace()
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let start = op.width() as u16 + 1;
+                    text = format!("{op} {arrow} {name}");
+                    self.bind(part(r, start, 2 + name.width() as u16), Action::Open(datum));
+                }
+            }
+            if let Some(file) = file.filter(|f| *f != id && self.document.is_none()) {
+                let name = p.get(file).unwrap().name.rsplit('/').next().unwrap();
+                text = format!("{text}   {}", view::clean(name));
+            }
+            if r.width > size + 11 {
+                self.button(
+                    buf,
+                    rest(r, r.width - size),
+                    &badge,
+                    QUIET,
+                    Action::Open(id),
+                );
+                put(buf, part(r, 0, r.width - size), text, ink);
+            } else {
+                put(buf, r, text, ink);
+            }
+            if let Some(edge) = claim {
+                self.bind(part(row(a, i as u16 + 1), 2, 2), Action::Open(edge));
+            }
+        }
+    }
+
+    pub(super) fn stream_rows(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let query = self.query();
+        let pos = self.page.position;
+        let count = if query
+            == (Query {
+                at: Some(self.painted),
+                ..Query::default()
+            }) {
+            Some(self.painted as usize)
+        } else {
+            None
+        };
+        self.title(
+            buf,
+            a,
+            Pane::Stream,
+            "STREAM",
+            &format!("at #{}", self.painted),
+        );
+        let start = self.window(buf, a, Pane::Stream, pos, count).start;
+        let slots = a.height.saturating_sub(1) as usize;
+        let mut rows = p.select(&query).skip(start).peekable();
+        if rows.peek().is_none() {
+            put(buf, rest(row(a, 1), 2), "No matches. Esc clears.", QUIET);
+        }
+        for (i, id) in rows.by_ref().take(slots).enumerate() {
+            let (r, ink) = self.item(
+                buf,
+                row(a, i as u16 + 1),
+                Pane::Stream,
+                start + i,
+                start + i == pos,
+            );
+            let subject = p.get(id).unwrap();
+            let w = if r.width >= 46 { 12 } else { 7 };
+            let badge = format!("#{:05}", id.number());
+            let used = put(buf, r, badge, QUIET);
+            let r = rest(r, used + 1);
+            let tone = match subject.ty {
+                "execution" => "live",
+                "failure" => "fail",
+                _ => "",
+            };
+            let color = if tone == "live" {
+                LIVE
+            } else if tone == "fail" {
+                FAIL
+            } else if subject.kind == Kind::Gap {
+                WARN
+            } else {
+                QUIET
+            };
+            put(
+                buf,
+                part(r, 0, w - 1),
+                if w < 12 {
+                    tag(p, id)
+                } else {
+                    subject.kind.as_str()
+                },
+                color,
+            );
+            put(buf, rest(r, w), view::subject(p, subject), ink);
+        }
+        if count.is_none() {
+            if start > 0 {
+                put(buf, rest(row(a, 1), a.width - 1), "↑", QUIET);
+            }
+            if rows.next().is_some() {
+                put(buf, rest(row(a, a.height - 1), a.width - 1), "↓", QUIET);
+            }
+        }
+    }
+}

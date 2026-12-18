@@ -1,9 +1,13 @@
 //! A read-only project view. The producer owns discovery, readers hold short leases
 //! on one pool. Neither the terminal nor compiler I/O runs with the pool locked.
 mod capture;
+mod detail;
+mod events;
 mod plain;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod screen;
+mod source;
+mod tree;
 mod view;
 mod worktree;
 
@@ -24,6 +28,7 @@ use std::{
 #[derive(Default, PartialEq, Eq)]
 pub struct Options {
     pub build: bool,
+    pub events: Option<PathBuf>,
     pub plain: bool,
     pub filter: String,
 }
@@ -88,6 +93,21 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
     }
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let filter = Query::parse(&opts.filter)?;
+    let events = opts
+        .events
+        .as_deref()
+        .map(|path| {
+            let full = path
+                .canonicalize()
+                .map_err(|e| format!("Cannot open event log ({e})"))?;
+            if full.starts_with(&root) {
+                return Err(
+                    "Keep the private event log outside the inspected directory.".to_owned(),
+                );
+            }
+            events::Events::open(path)
+        })
+        .transpose()?;
     let feed = Feed::new()?;
     let interactive = cfg!(any(windows, target_os = "linux", target_os = "macos"))
         && !once
@@ -100,7 +120,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
         let worker = s.spawn(|| {
             let _done = Signal(&feed.done, &feed.reader);
             if !opts.build {
-                worktree::watch(&root, once, &feed, None)?;
+                worktree::watch(&root, once, &feed, None, events)?;
                 return Ok::<_, String>(true);
             }
             let (request, jobs) = mpsc::sync_channel(1);
@@ -108,7 +128,7 @@ pub fn run(root: PathBuf, once: bool, opts: Options) -> Result<ExitCode, String>
                 let _done = Signal(&feed.done, &feed.reader);
                 capture::consume(&feed, jobs)
             });
-            let result = worktree::watch(&root, once, &feed, Some(request));
+            let result = worktree::watch(&root, once, &feed, Some(request), events);
             let built = compiler
                 .join()
                 .map_err(|_| "compiler adapter panicked".to_owned());

@@ -524,6 +524,7 @@ pub(super) fn watch(
     once: bool,
     feed: &Feed,
     compiler: Option<SyncSender<()>>,
+    mut events: Option<super::events::Events>,
 ) -> Result<(), String> {
     let native = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     let capacity = if native && !once { HINT_CAPACITY } else { 0 };
@@ -562,6 +563,9 @@ pub(super) fn watch(
     loop {
         if feed.stopping() {
             break;
+        }
+        if let Some(events) = &mut events {
+            events.poll(feed, once)?;
         }
         if due.is_some_and(|t| Instant::now() >= t) {
             if let Some(sender) = &compiler {

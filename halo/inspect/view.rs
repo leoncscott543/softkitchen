@@ -220,52 +220,50 @@ pub(super) fn resolve(p: &Pool, raw: &str, cut: u32) -> Option<Id> {
         .or_else(|| p.head_at(raw.trim(), cut))
 }
 
+/// An exact byte and optional bit, independent of any display width.
+/// Bytes are zero-based decimal offsets. Image addresses are hexadecimal.
+pub(super) fn point(p: &Pool, raw: &str, cut: u32) -> Option<(Id, usize, Option<usize>)> {
+    let name = raw.trim();
+    if !name.starts_with('#') {
+        return Some((resolve(p, name, cut)?, 0, None));
+    }
+    if let Some((name, position)) = name.split_once('@') {
+        let id = p.id(name.strip_prefix('#')?.parse().ok()?)?;
+        if id.number() > cut {
+            return None;
+        }
+        let (offset, bit) = if let Some((a, b)) = position.split_once('.') {
+            (a, Some(b.parse::<usize>().ok().filter(|&n| n < 8)?))
+        } else {
+            (position, None)
+        };
+        let n = offset.parse().ok()?;
+        p.bytes(id)?.byte(n)?;
+        return Some((id, n, bit));
+    }
+    let id = resolve(p, name, cut)?;
+    let offset = if let Some((_, address)) = name.split_once('+') {
+        let pc = u64::from_str_radix(address.trim_start_matches("0x"), 16).ok()?;
+        pc.checked_sub(p.location(id)?.1)? as usize
+    } else {
+        0
+    };
+    Some((id, offset, None))
+}
+
 /// Return one navigable neighbor per claim. A link itself exposes its endpoints.
 pub(super) fn neighbors(p: &Pool, id: Id, at: u32, skip: usize, limit: usize) -> Vec<(Id, String)> {
-    let r = p.get(id).unwrap();
-    let mut out = Vec::new();
-    if let Some(l) = r.link {
-        out.push((l.from, "from".to_string()));
-        out.push((l.to, "to".to_string()));
-        if let Some(s) = l.scope {
-            out.push((s, "scope".to_string()));
-        }
-    }
-    if let Some((s, _)) = r.sample {
-        out.push((s, "series".to_string()));
-    }
-    out.into_iter()
-        .chain(
-            p.outgoing(id)
-                .chain(p.incoming(id))
-                .filter(|edge| edge.number() <= at)
-                .map(|edge| {
-                    let claim = p.get(edge).unwrap();
-                    let l = claim.link.unwrap();
-                    let (dir, target) = if id == l.from {
-                        (">", l.to)
-                    } else {
-                        ("<", l.from)
-                    };
-                    (
-                        target,
-                        format!(
-                            "{dir} {} {} [#{}]",
-                            l.relation.as_str(),
-                            clean(claim.name),
-                            edge.number()
-                        ),
-                    )
-                }),
-        )
-        .skip(skip)
-        .take(limit)
-        .map(|(target, relation)| {
-            let other = p.get(target).unwrap();
-            (
-                target,
-                format!("#{}  {relation}  {}", target.number(), subject(p, other)),
-            )
+    super::detail::links(p, id, at, skip, limit)
+        .into_iter()
+        .map(|hop| {
+            let peer = p.get(hop.target).unwrap();
+            let label = format!(
+                "#{}  {}  {}",
+                hop.target.number(),
+                hop.label(p),
+                subject(p, peer)
+            );
+            (hop.target, label)
         })
         .collect()
 }

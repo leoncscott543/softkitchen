@@ -1,4 +1,4 @@
-use super::{Feed, view};
+use super::{Feed, detail, source, tree, view};
 use halo_core::{Pool, Query};
 use std::{
     io::{self, BufRead, Write},
@@ -8,7 +8,7 @@ use std::{
 };
 
 const CHUNK: usize = 512;
-const COMMANDS: &str = "find FILTER | count FILTER | watch FILTER | show ID [OFFSET] | diff ID ID | pause | live | stats | q";
+const COMMANDS: &str = "find FILTER | count FILTER | watch FILTER | tree [SKIP] | line PATH:N [SKIP] | show ID [OFFSET] | links ID [SKIP] | fields ID [FIELD [OFFSET]] | diff ID ID | pause | live | stats | q";
 
 fn answer(
     feed: &Feed,
@@ -46,16 +46,22 @@ fn answer(
             let lookup = |s: &str| view::resolve(&p, s, cut).ok_or("unknown instruction");
             lines.push(view::compare(&p, lookup(a)?, lookup(b)?).ok_or("choose two instructions")?);
         }
+        "tree" | "line" | "links" | "fields" => {
+            return inspect(&p, cut, verb, term.trim());
+        }
         "show" => {
             // Resolve the full name first. A filename can end in a number.
-            let (id, offset) = view::resolve(&p, term, cut)
-                .map(|id| (id, 0))
+            let (id, offset, bit) = view::point(&p, term, cut)
                 .or_else(|| {
                     let (s, n) = term.rsplit_once(' ')?;
-                    Some((view::resolve(&p, s, cut)?, n.parse().ok()?))
+                    Some((view::resolve(&p, s, cut)?, n.parse().ok()?, None))
                 })
                 .ok_or("no such record at this position")?;
             lines.extend(view::describe(&p, id, offset, 140));
+            if let Some(bit) = bit {
+                let b = p.bytes(id).unwrap().byte(offset).unwrap();
+                lines.push(format!("byte {offset}   bit {bit} = {}", (b >> bit) & 1));
+            }
             for (_, text) in view::neighbors(&p, id, cut, 0, 32) {
                 lines.push(text);
             }
@@ -170,4 +176,149 @@ pub(super) fn run(feed: &Feed, once: bool, mut q: Query) -> io::Result<()> {
     let summary = view::summary(feed, &feed.pool.read().unwrap());
     writeln!(out, "HALO  /  {summary}")?;
     out.flush()
+}
+
+// Pages are explicit so a busy image with thousands of connections stays
+// searchable through a pipe. Every printed number can go back into show.
+fn inspect(p: &Pool, cut: u32, verb: &str, term: &str) -> Result<String, String> {
+    const PAGE: usize = 32;
+    let mut out = Vec::new();
+    let page = |s: &str| {
+        s.parse::<usize>()
+            .map_err(|_| "expected a nonnegative index")
+    };
+    let resolve = |s: &str| view::resolve(p, s, cut).ok_or("unknown record at this position");
+    let (arg, skip) = term
+        .rsplit_once(' ')
+        .filter(|(_, n)| n.parse::<usize>().is_ok() && verb != "fields")
+        .map_or((term, 0), |(s, n)| (s, n.parse().unwrap()));
+    let more = match verb {
+        "tree" => {
+            let skip = if term.is_empty() { 0 } else { page(term)? };
+            let mut paths = tree::Tree::default();
+            paths.sync(p, cut);
+            paths.zoom(isize::MAX);
+            for n in skip..paths.len().min(skip.saturating_add(PAGE)) {
+                let row = paths.row(n).unwrap();
+                let id = row
+                    .id
+                    .map(|i| format!("#{}", i.number()))
+                    .unwrap_or_default();
+                let name = row.path.rsplit('/').next().unwrap();
+                let flag = if row.directory {
+                    "/"
+                } else if row
+                    .id
+                    .is_some_and(|i| p.get(i).unwrap().kind == halo_core::Kind::Gap)
+                {
+                    " !"
+                } else {
+                    ""
+                };
+                out.push(format!(
+                    "{id:<10} {}{}{flag}",
+                    row.guides(32),
+                    view::clean(name)
+                ));
+            }
+            out.push(format!("{} paths through #{cut}", paths.len()));
+            if paths.len() > skip.saturating_add(PAGE) {
+                out.push(format!("next  tree {}", skip + PAGE));
+            }
+            false
+        }
+        "line" => {
+            let (name, number) = arg
+                .rsplit_once(':')
+                .ok_or("use line PATH:N or line #ID:N")?;
+            let file = resolve(name)?;
+            let index = page(number)?
+                .checked_sub(1)
+                .ok_or("line numbers start at 1")?;
+            let f = p
+                .get(file)
+                .filter(|f| f.kind == halo_core::Kind::File)
+                .ok_or("choose a source file")?;
+            let mut lines = source::Lines::new(p.bytes(file).unwrap());
+            let range = lines.range(index).ok_or("line outside this file")?;
+            let bytes = lines
+                .bytes()
+                .slice(range.start..range.end.min(range.start + 512))
+                .unwrap()
+                .to_vec();
+            let text = String::from_utf8_lossy(&bytes);
+            out.push(format!(
+                "#{} {}:{} [{}..{})  {}",
+                file.number(),
+                view::clean(f.name),
+                number,
+                range.start,
+                range.end,
+                view::clean(text.trim_end_matches(['\r', '\n']))
+            ));
+            let matches = source::witnesses(p, file, index, range, cut);
+            if matches.is_empty() {
+                out.push("No recorded mapping for this occurrence".into());
+            }
+            for w in matches.iter().skip(skip).take(PAGE) {
+                let r = p.get(w.target).unwrap();
+                let via = w
+                    .claim
+                    .map(|id| {
+                        format!(
+                            "{} [#{}]",
+                            view::clean(p.get(id).unwrap().name),
+                            id.number()
+                        )
+                    })
+                    .unwrap_or_else(|| "range only".into());
+                out.push(format!(
+                    "line #{}  {via}  {}",
+                    w.line.number(),
+                    view::stream(p, r.id)
+                ));
+            }
+            matches.len() > skip.saturating_add(PAGE)
+        }
+        "links" => {
+            let id = resolve(arg)?;
+            let links = view::neighbors(p, id, cut, skip, PAGE + 1);
+            let more = links.len() > PAGE;
+            out.extend(links.into_iter().take(PAGE).map(|(_, s)| s));
+            more
+        }
+        _ => {
+            let mut args = arg.split_whitespace();
+            let id = resolve(args.next().ok_or("use fields #ID [FIELD [OFFSET]]")?)?;
+            let selected = args.next().map(page).transpose()?;
+            let offset = args.next().map(page).transpose()?.unwrap_or(0);
+            let fields = detail::fields(p, id);
+            if args.next().is_some() || selected.is_some_and(|n| n >= fields.len()) {
+                return Err("use a zero-based field index from fields #ID".into());
+            }
+            for (index, field) in fields.iter().enumerate() {
+                if selected.is_some_and(|n| n != index) {
+                    continue;
+                }
+                out.push(format!(
+                    "[{index}] {}  {}  {} B {}",
+                    field.key,
+                    field.value,
+                    field.bytes.len(),
+                    field.encoding
+                ));
+                if selected.is_some() {
+                    let x = field.bytes.get(offset).ok_or("byte outside this field")?;
+                    out.push(format!("+{offset}  0x{x:02X}  {x:08b}  {x}"));
+                }
+            }
+            false
+        }
+    };
+    if more {
+        out.push(format!("next  {verb} {} {}", view::clean(arg), skip + PAGE));
+    } else if out.is_empty() {
+        out.push("No more connections".into());
+    }
+    Ok(out.join("\n"))
 }

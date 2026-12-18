@@ -1,401 +1,677 @@
-//! A wide viewport puts the selected bytes beside the stream. Keep the same keys
-//! and the same selection when a narrower terminal needs the space back.
-use super::{Screen, cells, fit, padded, view};
-use crossterm::{
-    queue,
-    style::{Color, Print, SetForegroundColor},
+//! Geometry and the controls around a project. A single routed rectangle is
+//! used both to draw a control and to decide what a click on it means.
+use super::{
+    input::{Action, Divider},
+    *,
 };
-use halo_core::{Id, Kind, Pool, Relation};
-use std::io::{self, Write};
+use crossterm::event::KeyCode::{self, Char};
+use ratatui::{
+    buffer::Buffer,
+    style::{Color, Modifier, Style},
+};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-pub(super) fn split(width: usize, height: usize) -> Option<usize> {
-    (width >= 95 && height >= 19).then_some(width / 2)
+pub(super) const BASE: Color = Color::Rgb(10, 16, 16);
+pub(super) const TEXT: Color = Color::Rgb(218, 229, 225);
+pub(super) const QUIET: Color = Color::Rgb(141, 160, 156);
+pub(super) const RULE: Color = Color::Rgb(52, 74, 70);
+pub(super) const FOCUS: Color = Color::Rgb(110, 227, 239);
+pub(super) const LIVE: Color = Color::Rgb(94, 235, 151);
+pub(super) const WARN: Color = Color::Rgb(244, 192, 107);
+pub(super) const FAIL: Color = Color::Rgb(255, 130, 120);
+pub(super) const SELECT: Color = Color::Rgb(15, 52, 57);
+pub(super) const TRACE: Color = Color::Rgb(15, 36, 39);
+
+pub(super) fn bold(color: Color) -> Style {
+    Style::default().fg(color).add_modifier(Modifier::BOLD)
 }
 
-impl Screen {
-    pub(super) fn wide(
-        &self,
-        p: &Pool,
-        cut: u32,
-        w: usize,
-        right: usize,
-        rows: usize,
-    ) -> Vec<String> {
-        let mut list = Vec::new();
-        let slots = rows - 2;
-        let mut selected = None;
-        let mut byte = 0;
-        let more;
-        let top;
-        if let Some(card) = self.trail.last() {
-            selected = Some(card.id);
-            byte = card.byte;
-            top = card.edge.saturating_sub(slots - 1);
-            list.push(format!("  CONNECTIONS   /   #{}", card.id.number()));
-            list.push(String::new());
-            let links = view::neighbors(p, card.id, cut, top, slots + 1);
-            more = links.len() > slots;
-            if links.is_empty() {
-                list.push("  No recorded connections".into());
-            }
-            for (i, (_, edge)) in links.into_iter().take(slots).enumerate() {
-                list.push(format!(
-                    "{} {edge}",
-                    if top + i == card.edge { '>' } else { ' ' }
-                ));
-            }
-        } else {
-            list.push("  STREAM     KIND          SUBJECT".into());
-            list.push(String::new());
-            top = self.position.saturating_sub(slots - 1);
-            let query = self.selection();
-            let ids: Vec<_> = p.select(&query).skip(top).take(slots + 1).collect();
-            more = ids.len() > slots;
-            if ids.is_empty() {
-                list.push("  No matches. Esc clears the filter.".into());
-            }
-            for (i, id) in ids.into_iter().take(slots).enumerate() {
-                let r = p.get(id).unwrap();
-                let mark = if top + i == self.position {
-                    selected = Some(id);
-                    '>'
-                } else {
-                    ' '
-                };
-                let subject = if let Some((space, addr)) = p.location(id) {
-                    format!(
-                        "#{}+{:04x}  {}",
-                        space.number(),
-                        addr,
-                        view::assembly(p, r, addr)
-                    )
-                } else {
-                    view::subject(p, r)
-                };
-                list.push(format!(
-                    "{mark} #{:08}  {:<12}  {subject}",
-                    id.number(),
-                    r.kind.as_str()
-                ));
-            }
-        }
-        let mut details = selected
-            .map(|id| detail(p, id, byte, right, rows, cut, self.pin))
-            .unwrap_or_default();
-        list.resize(rows, String::new());
-        details.resize(rows, String::new());
-        list.into_iter()
-            .zip(details)
-            .enumerate()
-            .map(|(i, (l, r))| {
-                let marker = if i == 2 && top > 0 {
-                    '^'
-                } else if i + 1 == rows && more {
-                    'v'
-                } else {
-                    ' '
-                };
-                format!("{}{marker} |  {}", padded(l, w - 1), fit(r, right),)
-            })
-            .collect()
-    }
+pub(super) fn row(a: Rect, i: u16) -> Rect {
+    Rect::new(a.x, a.y.saturating_add(i), a.width, u16::from(i < a.height))
 }
 
-// Keep the end of an expression visible. Prefer a break between words and
-// never cut a UTF-8 character to fit the right pane.
-fn excerpt(lines: &mut Vec<String>, text: &str, width: usize) {
-    let end = lines.len() + 3;
-    for line in text.lines() {
-        let clean = view::clean(line.trim_end());
-        let mut tail = clean.as_str();
-        while cells(tail) > width && lines.len() + 1 < end {
-            let split = super::prefix(tail, width);
-            let at = tail[..split].rfind(' ').filter(|i| *i > 0).unwrap_or(split);
-            if at == 0 {
-                break;
-            }
-            lines.push(tail[..at].into());
-            tail = tail[at..].trim_start();
-        }
-        lines.push(fit(tail.into(), width));
-        if lines.len() == end {
-            break;
-        }
-    }
-}
-
-fn detail(
-    p: &Pool,
-    id: Id,
-    byte: usize,
-    width: usize,
-    height: usize,
-    cut: u32,
-    pin: Option<Id>,
-) -> Vec<String> {
-    let r = p.get(id).unwrap();
-    let mut lines = vec![
-        format!("INSPECT    #{:08}    {}", id.number(), r.evidence.as_str()),
-        String::new(),
-        format!("{}   /   {}", r.kind.as_str(), view::clean(r.ty)),
-        view::subject(p, r),
-    ];
-    if let Some(link) = r.link {
-        for (label, target) in [("FROM", link.from), ("TO", link.to)] {
-            let other = p.get(target).unwrap();
-            lines.push(String::new());
-            lines.push(format!(
-                "{label}   #{}   {}",
-                target.number(),
-                other.kind.as_str()
-            ));
-            lines.push(view::subject(p, other));
-        }
-    }
-    if let Some(bytes) = p.bytes(id) {
-        lines.push(String::new());
-        let source = if r.kind == Kind::Instruction {
-            p.outgoing(id)
-                .filter(|i| i.number() <= cut)
-                .find_map(|edge| {
-                    let link = p.get(edge)?.link?;
-                    (link.relation == Relation::Corresponds && p.get(link.to)?.kind == Kind::Line)
-                        .then_some(link.to)
-                })
-        } else if matches!(
-            r.kind,
-            Kind::Line | Kind::File | Kind::Operation | Kind::Diagnostic | Kind::Field | Kind::Type
-        ) {
-            Some(id)
-        } else {
-            None
-        };
-        if let Some(src) = source {
-            let b = p.bytes(src).unwrap();
-            if src != id {
-                lines.push(format!(
-                    "SOURCE   {}",
-                    view::clean(p.get(src).unwrap().name)
-                ));
-            }
-            let start = if src == id { byte } else { 0 }.min(b.len());
-            let preview = b
-                .slice(start..b.len().min(start.saturating_add(width * 3)))
-                .unwrap()
-                .to_vec();
-            let text = String::from_utf8_lossy(&preview);
-            if !text.contains('\0') {
-                excerpt(&mut lines, &text, width);
-            }
-            lines.push(String::new());
-        }
-        let max = height.saturating_sub(lines.len() + 5).clamp(1, 8);
-        let first = byte.saturating_sub(max - 1);
-        lines.push("OFFSET      HEX    7 6 5 4 3 2 1 0     DEC".into());
-        for i in first..(first + max).min(bytes.len()) {
-            let x = bytes.byte(i).unwrap();
-            let bits = (0..8)
-                .rev()
-                .map(|j| if (x >> j) & 1 != 0 { "1" } else { "0" })
-                .collect::<Vec<_>>()
-                .join(" ");
-            lines.push(format!(
-                "{} +{i:06}   {x:02X}     {bits}     {x:>3}",
-                if byte == i { '>' } else { ' ' }
-            ));
-        }
-        lines.push(String::new());
-        lines.push(format!(
-            "BODY {}    [{}..{})    {} B",
-            r.range.unwrap().body,
-            bytes.range().start,
-            bytes.range().end,
-            bytes.len()
-        ));
-    }
-    if let Some(old) = pin.filter(|_| r.kind == Kind::Instruction) {
-        if let Some(delta) = view::compare(p, old, id) {
-            lines.push(String::new());
-            lines.push(format!(
-                "PIN #{}    {}",
-                old.number(),
-                view::subject(p, p.get(old).unwrap())
-            ));
-            lines.push(delta);
-        }
-    } else if height >= lines.len() + 3 {
-        lines.push(String::new());
-        lines.push("LINKS".into());
-        lines.extend(
-            view::neighbors(p, id, cut, 0, height - lines.len())
-                .into_iter()
-                .map(|(_, s)| s),
-        );
-    }
-    lines
-}
-
-const MINT: Color = Color::Rgb {
-    r: 92,
-    g: 229,
-    b: 185,
-};
-const ICE: Color = Color::Rgb {
-    r: 122,
-    g: 192,
-    b: 255,
-};
-const AMBER: Color = Color::Rgb {
-    r: 255,
-    g: 193,
-    b: 107,
-};
-const QUIET: Color = Color::Rgb {
-    r: 135,
-    g: 155,
-    b: 178,
-};
-const LINE: Color = Color::Rgb {
-    r: 77,
-    g: 95,
-    b: 115,
-};
-const RED: Color = Color::Rgb {
-    r: 255,
-    g: 128,
-    b: 126,
-};
-
-fn ink(out: &mut impl Write, s: &str, color: Color) -> io::Result<()> {
-    queue!(out, SetForegroundColor(color), Print(s))
-}
-
-pub(super) fn paint(
-    out: &mut impl Write,
-    row: usize,
-    text: &str,
-    width: usize,
-    height: usize,
-) -> io::Result<()> {
-    if !text.is_empty() && text.bytes().all(|c| c == b'-') {
-        return ink(out, &"─".repeat(text.len()), LINE);
-    }
-    if row == 0 && width < 95 {
-        return ink(
-            out,
-            text,
-            if text.contains("failure") {
-                RED
-            } else if text.contains("HOLD") {
-                AMBER
-            } else {
-                ICE
-            },
-        );
-    }
-    if row == 0 && text.len() > 32 {
-        ink(out, &text[..18], ICE)?;
-        let state = if text.contains("failure") {
-            RED
-        } else if text.contains("HOLD") {
-            AMBER
-        } else {
-            MINT
-        };
-        ink(out, &text[18..44.min(text.len())], state)?;
-        return ink(out, &text[44.min(text.len())..], Color::Reset);
-    }
-    if let Some(left) = split(width, height) {
-        let cut = if text.is_ascii() {
-            (text.get(left..left + 4) == Some(" |  ")).then_some(left)
-        } else {
-            text.match_indices(" |  ")
-                .find_map(|(i, _)| (cells(&text[..i]) == left).then_some(i))
-        };
-        if let Some(left) = cut {
-            let l = &text[..left];
-            let r = &text[left + 4..];
-            let active = l.starts_with('>');
-            let label = row == 3;
-            if label || active || l.contains("failed") || l.contains("error:") {
-                ink(
-                    out,
-                    l,
-                    if label {
-                        ICE
-                    } else if active {
-                        MINT
-                    } else {
-                        RED
-                    },
-                )?;
-            } else if l.is_char_boundary(12) {
-                ink(out, &l[..12], QUIET)?;
-                ink(out, &l[12..], Color::Reset)?;
-            } else {
-                ink(out, l, Color::Reset)?;
-            }
-            ink(out, " │  ", LINE)?;
-            if r.is_ascii() && (r.starts_with("> +") || r.starts_with("  +")) {
-                let selected = r.starts_with('>');
-                for (i, c) in r.bytes().enumerate() {
-                    let tone = if (19..34).contains(&i) {
-                        if c == b'1' { AMBER } else { QUIET }
-                    } else if selected {
-                        MINT
-                    } else {
-                        Color::Reset
-                    };
-                    if i == 0 || (19..=34).contains(&i) {
-                        queue!(out, SetForegroundColor(tone))?;
-                    }
-                    queue!(out, Print(c as char))?;
-                }
-                return Ok(());
-            }
-            return ink(
-                out,
-                r,
-                if r.starts_with("BYTE ") || r.starts_with("PIN ") {
-                    AMBER
-                } else if label || r.starts_with("SOURCE") || r == "LINKS" {
-                    ICE
-                } else if r.starts_with("OFFSET") || r.starts_with("BODY") {
-                    QUIET
-                } else if row == 6 {
-                    MINT
-                } else {
-                    Color::Reset
-                },
-            );
-        }
-    }
-    ink(
-        out,
-        text,
-        if text.starts_with('>') {
-            MINT
-        } else if text.starts_with(" !") {
-            RED
-        } else if row == 1 || row + 1 == height {
-            ICE
-        } else {
-            Color::Reset
-        },
+pub(super) fn part(r: Rect, left: u16, width: u16) -> Rect {
+    Rect::new(
+        r.x.saturating_add(left),
+        r.y,
+        width.min(r.width.saturating_sub(left)),
+        r.height,
     )
 }
 
-#[cfg(test)]
-#[test]
-fn source_wrap_keeps_expression_tail() {
-    let mut lines = Vec::new();
-    let line = "int voice_4095(Voice v) { return v.note + v.level * 4096; }";
-    excerpt(&mut lines, line, 52);
-    assert_eq!(lines.join(" "), line);
-    assert!(lines.iter().all(|s| cells(s) <= 52));
-    lines.clear();
-    excerpt(&mut lines, "甲乙丙丁戊己庚辛壬癸", 6);
-    assert_eq!(lines.len(), 3);
-    assert!(lines.iter().all(|s| cells(s) <= 6));
-    assert!(lines[2].ends_with('~'));
+pub(super) fn rest(r: Rect, left: u16) -> Rect {
+    part(r, left, u16::MAX)
+}
+
+pub(super) fn put(
+    buf: &mut Buffer,
+    r: Rect,
+    text: impl AsRef<str>,
+    style: impl Into<Style>,
+) -> u16 {
+    if r.is_empty() {
+        return 0;
+    }
+    let s = text.as_ref();
+    let (x, _) = buf.set_stringn(r.x, r.y, s, r.width as usize, style);
+    x.saturating_sub(r.x)
+}
+
+pub(super) fn tail(s: &str, width: u16) -> String {
+    if s.width() <= width as usize {
+        return s.to_owned();
+    }
+    let mut left = width.saturating_sub(1) as usize;
+    let mut start = s.len();
+    for (i, ch) in s.char_indices().rev() {
+        let Some(n) = left.checked_sub(ch.width().unwrap_or(0)) else {
+            break;
+        };
+        start = i;
+        left = n;
+    }
+    format!("…{}", &s[start..])
+}
+
+pub(super) const HELP: &[&str] = &[
+    "Explore",
+    "  Tab / Shift Tab     Move between panes",
+    "  1  2  3  4  5      Tree   source   flow   bytes   links",
+    "  ↑ ↓   PgUp PgDn    Move one row or a page    Home first",
+    "  ← →   Enter        Fold / open      Esc or right click back",
+    "  + −   * _          Zoom one level   expand all / collapse",
+    "  Ctrl P             Find file or jump to path:line",
+    "  o   v              File history    cycle All / Code / Runs / Data",
+    "  s   /              Swap tree and stream    query or jump",
+    "  Space   End        Hold / resume    return live",
+    "",
+    "Inspect",
+    "  i   g              Inspect file or row   go to exact source",
+    "  c   l   Enter      Open claim   select links   follow target",
+    "  d                  Follow the shown input or output",
+    "  f                  Core fields and their encoded bytes",
+    "  b   ← →   [ ]      Bytes   step byte   move bit cursor",
+    "  Ctrl ← →           Skip 16 bytes   bit zero is the low bit",
+    "  p                  Pin / clear a decoded instruction",
+    "",
+    "Pointer",
+    "  Click row or bit   Select    click link arrow to follow",
+    "  Wheel              Move in pane     Ctrl wheel zoom tree",
+    "  Drag               Change pane width or source height",
+    "  Alt arrows         Resize files or source   0 reset",
+    "  Ctrl Alt ← →       Resize inspector",
+    "",
+    "Evidence",
+    "  ASM = static decode    VM = reported CPython dispatch",
+    "  Green = live activity   Cyan = selection or connection",
+    "  Amber = held or missing    Red = error    m toggle motion",
+    "  / #17   #115+1156  Jump by ID or image + hex address",
+    "  / #17@2.3          Open byte 2 bit 3 of record 17",
+    "  q    Quit     NO_COLOR or HALO_NO_MOTION for a quiet terminal",
+];
+
+#[derive(Default)]
+pub(super) struct Sizes {
+    pub width: u16,
+    pub tree: Option<u16>,
+    pub inspect: Option<u16>,
+    pub source: Option<u16>,
+}
+
+impl Screen {
+    pub(super) fn bind(&mut self, r: Rect, action: Action) {
+        if !r.is_empty() {
+            self.hits.push((r, action));
+        }
+    }
+
+    pub(super) fn button(
+        &mut self,
+        buf: &mut Buffer,
+        r: Rect,
+        label: &str,
+        style: impl Into<Style>,
+        action: Action,
+    ) -> u16 {
+        let width = put(buf, r, label, style);
+        self.bind(part(r, 0, width), action);
+        width
+    }
+
+    pub(super) fn title(&mut self, buf: &mut Buffer, a: Rect, pane: Pane, text: &str, badge: &str) {
+        let r = row(a, 0);
+        let on = self.page.focus == pane;
+        let n = badge.width() as u16;
+        let label = if on {
+            format!("› {text}")
+        } else {
+            format!("  {text}")
+        };
+        let end = if n + label.width() as u16 + 2 <= r.width {
+            put(buf, rest(r, r.width - n - 1), badge, QUIET);
+            r.width - n - 2
+        } else {
+            r.width.saturating_sub(1)
+        };
+        put(
+            buf,
+            part(r, 0, end),
+            label,
+            bold(if on { FOCUS } else { QUIET }),
+        );
+        self.bind(r, Action::Focus(pane));
+        self.panels.push((pane, a));
+    }
+
+    fn header(&mut self, buf: &mut Buffer, p: &Pool, s: &Status) -> Rect {
+        let a = buf.area;
+        let w = a.width;
+        let r = row(a, 0);
+        let start = if w >= 66 {
+            "  ◉  HALO   /   CORE   "
+        } else {
+            " HALO  "
+        };
+        let mut x = put(buf, r, start, bold(TEXT));
+        let held = self.held.is_some() || self.painted < s.rows;
+        let tone = if held { WARN } else { LIVE };
+        let mode = if held { "■ HOLD" } else { "● LIVE" };
+        x += self.button(buf, rest(r, x), mode, bold(tone), Action::Key(Char(' '))) + 2;
+        if held {
+            x += put(
+                buf,
+                rest(r, x),
+                format!("+{:06}  ", s.rows.saturating_sub(self.painted)),
+                WARN,
+            );
+        }
+        if !held || w > 84 {
+            self.motion.spinner(buf, part(r, x, 2), LIVE.into());
+            let state = if s.state == "failure" { FAIL } else { QUIET };
+            self.button(
+                buf,
+                rest(r, x + 2),
+                &s.state,
+                state,
+                Action::Query("kind=diagnostic"),
+            );
+        }
+        let numbers = if w >= 96 {
+            format!(
+                "{:>8} rows   {:>6} files  {:>7} KiB  ",
+                s.rows,
+                p.stats().files,
+                p.stats().unique_bytes.div_ceil(1024)
+            )
+        } else if w >= 64 {
+            format!("{:>8} rows  ", s.rows)
+        } else {
+            String::new()
+        };
+        let published = rest(r, w.saturating_sub(numbers.len() as u16));
+        if !numbers.is_empty() {
+            put(buf, published, numbers, QUIET);
+            self.bind(part(published, 0, 13), Action::Query(""));
+            self.bind(rest(published, 13), Action::Query("kind=file head"));
+        }
+        let r = row(a, 1);
+        let mut x = 1;
+        if w >= 62 {
+            for (label, key, active) in [
+                (" Explorer ", 't', !self.page.stream),
+                (" Stream ", 's', self.page.stream),
+            ] {
+                let ink = if active {
+                    bold(FOCUS).bg(SELECT)
+                } else {
+                    Style::default().fg(QUIET)
+                };
+                let action = if key == 's' && active {
+                    Action::Focus(Pane::Stream)
+                } else {
+                    Action::Key(Char(key))
+                };
+                x += self.button(buf, rest(r, x), label, ink, action) + 1;
+            }
+        }
+        let gaps = p.count(&Query {
+            kind: Some(Kind::Gap),
+            ..Query::default()
+        });
+        let mut end = w.saturating_sub(1);
+        let alerts = [
+            (
+                self.pin_at_cut().map_or(0, |id| id.number() as usize),
+                "pin #",
+                FOCUS,
+                Action::Key(Char('p')),
+            ),
+            (s.lost, "lost ", WARN, Action::Query("kind=gap")),
+            (
+                p.stats().path_gaps,
+                "missing ",
+                WARN,
+                Action::Query("kind=gap head"),
+            ),
+            (gaps, "gaps ", WARN, Action::Query("kind=gap")),
+        ];
+        for (n, label, tone, action) in alerts {
+            if n == 0 {
+                continue;
+            }
+            let text = format!(" {label}{n} ");
+            if end < x + 14 + text.len() as u16 {
+                break;
+            }
+            end -= text.len() as u16;
+            self.button(buf, rest(r, end), &text, tone, action);
+        }
+        let crumb = if self.page.stream {
+            if self.page.filter.is_empty() {
+                "all records".into()
+            } else {
+                format!("/ {}", view::clean(&self.page.filter))
+            }
+        } else {
+            let path = self
+                .document
+                .as_ref()
+                .map_or(self.path(), |d| p.get(d.id).unwrap().name);
+            let label = view::clean(path).replace('/', " › ");
+            if self.document.is_some() && !self.page.history {
+                format!("{label}:{}", self.page.line + 1)
+            } else {
+                label
+            }
+        };
+        let trail = self.trail.len();
+        if trail > 0 && end > x + 23 {
+            for i in trail.saturating_sub(2)..trail {
+                if let Some(id) = self.trail[i].card.id {
+                    let label = format!("‹ #{}  ", id.number());
+                    if end <= x + label.len() as u16 + 10 {
+                        break;
+                    }
+                    x += self.button(buf, rest(r, x), &label, FOCUS, Action::Back(i));
+                }
+            }
+        }
+        let r = part(r, x, end.saturating_sub(x));
+        let limit = if self.page.stream || self.page.card.id.is_none() {
+            r.width
+        } else {
+            r.width.saturating_sub(24).max(14)
+        };
+        let used = self.button(
+            buf,
+            r,
+            &tail(&crumb, limit),
+            TEXT,
+            if self.page.stream {
+                Action::Key(Char('/'))
+            } else {
+                Action::Find
+            },
+        );
+        self.route(buf, p, rest(r, used));
+        published
+    }
+
+    fn route(&mut self, buf: &mut Buffer, p: &Pool, r: Rect) {
+        let card = self.page.card;
+        let Some(id) = card.id else { return };
+        if r.width < 18 || card.field.is_some() {
+            return;
+        }
+        let row = p.get(id).unwrap();
+        let Some(b) = p.bytes(id) else { return };
+        let Some(byte) = b.byte(card.byte) else {
+            return;
+        };
+        let mut x = 0;
+        if !self.page.stream && !self.page.inspecting {
+            if let Some((_, Some(edge))) = self.witness(p) {
+                let role = view::clean(p.get(edge).unwrap().name);
+                if role.width() + 34 < r.width as usize {
+                    x += put(buf, r, "  ── ", RULE);
+                    x += self.button(buf, rest(r, x), &role, FOCUS, Action::Open(edge));
+                }
+            }
+        }
+        if r.width > x + 33 && row.kind != Kind::File {
+            x += put(buf, rest(r, x), " ── ", RULE);
+            let label = format!("#{}", id.number());
+            x += self.button(buf, rest(r, x), &label, FOCUS, Action::Open(id));
+        }
+        let available = (r.width.saturating_sub(x + 16) / 3).min(8) as usize;
+        if available >= 2 || available >= b.len() {
+            let slots = if available < b.len() {
+                available - 1
+            } else {
+                available
+            };
+            let first = card
+                .byte
+                .saturating_sub(slots / 2)
+                .min(b.len().saturating_sub(slots));
+            x += put(buf, rest(r, x), " ── ", RULE);
+            if first > 0 {
+                x += put(buf, rest(r, x), "…", RULE);
+            }
+            for i in first..b.len().min(first + slots) {
+                let selected = i == card.byte;
+                let style = if selected {
+                    bold(FOCUS).bg(SELECT).add_modifier(Modifier::UNDERLINED)
+                } else {
+                    Style::default().fg(QUIET)
+                };
+                x += self.button(
+                    buf,
+                    rest(r, x),
+                    &format!("{:02X}", b.byte(i).unwrap()),
+                    style,
+                    Action::Select(Pane::Bytes, i),
+                ) + 1;
+            }
+            if first + slots < b.len() {
+                x += put(buf, rest(r, x), "…", RULE);
+            }
+        }
+        let label = format!("bit {} = {}", card.bit, (byte >> card.bit) & 1);
+        if r.width >= x + label.len() as u16 + 4 {
+            x += put(buf, rest(r, x), " ─› ", RULE);
+            self.button(buf, rest(r, x), &label, FOCUS, Action::Key(Char(']')));
+        }
+    }
+
+    fn footer(&mut self, buf: &mut Buffer) {
+        let a = buf.area;
+        let r = row(a, a.height - 1);
+        if let Some(e) = &self.error {
+            put(buf, r, format!(" ! {}    Esc back", view::clean(e)), FAIL);
+        } else if let Some(prompt) = &self.edit {
+            let prefix = if prompt.path { " File  " } else { " / " };
+            let text = format!("{prefix}{}▏", view::clean(&prompt.text));
+            put(buf, r, tail(&text, r.width), FOCUS);
+        } else if self.help.is_some() {
+            put(buf, r, " ↑ ↓ scroll    Esc close", FOCUS);
+        } else {
+            let context = match self.page.focus {
+                Pane::Tree => ("+−", "zoom", Char('+')),
+                Pane::Flow if self.history_visible() => ("v", "layer", Char('v')),
+                Pane::Flow | Pane::Links => ("c", "claim", Char('c')),
+                Pane::Source => ("o", "history", Char('o')),
+                Pane::Bytes => ("[]", "bits", Char(']')),
+                Pane::Fields => ("f", "links", Char('f')),
+                Pane::Stream => ("s", "tree", Char('s')),
+            };
+            let mut x = 1;
+            let keys = [
+                ("Tab", "focus", KeyCode::Tab),
+                (
+                    "Enter",
+                    if self.page.focus == Pane::Links {
+                        "follow"
+                    } else {
+                        "open"
+                    },
+                    KeyCode::Enter,
+                ),
+                context,
+                ("f", "fields", Char('f')),
+                (
+                    "Space",
+                    if self.held.is_some() || self.page.query.at.is_some() {
+                        "live"
+                    } else {
+                        "hold"
+                    },
+                    Char(' '),
+                ),
+                ("/", "query", Char('/')),
+                ("Esc", "back", KeyCode::Esc),
+                ("?", "keys", Char('?')),
+                ("q", "quit", Char('q')),
+            ];
+            for (k, label, code) in keys {
+                if k == "f" && label == "fields" && self.page.focus == Pane::Fields {
+                    continue;
+                }
+                let n = (k.width() + label.len() + 1) as u16;
+                let reserve = if k == "q" {
+                    0
+                } else if k == "?" {
+                    7
+                } else {
+                    15
+                };
+                if x + n + reserve > r.width {
+                    continue;
+                }
+                put(buf, rest(r, x), k, FOCUS);
+                put(buf, rest(r, x + k.width() as u16 + 1), label, QUIET);
+                self.bind(part(r, x, n), Action::Key(code));
+                x += n + if r.width >= 98 { 3 } else { 2 };
+            }
+        }
+    }
+
+    fn divide(&mut self, buf: &mut Buffer, a: Rect, x: u16, divider: Divider) -> (Rect, Rect) {
+        let grip = part(a, x, 1);
+        for i in 0..a.height {
+            put(buf, row(grip, i), "│", RULE);
+        }
+        put(buf, Rect::new(grip.x, a.y - 1, 1, 1), "┬", RULE);
+        put(buf, Rect::new(grip.x, a.bottom(), 1, 1), "┴", RULE);
+        self.bind(grip, Action::Resize(divider));
+        (part(a, 0, x), rest(a, x + 1))
+    }
+
+    fn split(&mut self, buf: &mut Buffer, a: Rect, y: u16, grip: bool) -> (Rect, Rect) {
+        let rail = row(a, y);
+        put(buf, rail, "─".repeat(a.width as usize), RULE);
+        if rail.x > 0 {
+            let left = rail.x - 1;
+            let join = if buf[(left, rail.y)].symbol() == "┤" {
+                "┼"
+            } else {
+                "├"
+            };
+            put(buf, Rect::new(left, rail.y, 1, 1), join, RULE);
+        }
+        if rail.right() < buf.area.width {
+            put(buf, Rect::new(rail.right(), rail.y, 1, 1), "┤", RULE);
+        }
+        if grip {
+            self.bind(rail, Action::Resize(Divider::Source));
+        }
+        (
+            Rect::new(a.x, a.y, a.width, y),
+            Rect::new(a.x, rail.y + 1, a.width, a.height - y - 1),
+        )
+    }
+
+    fn center(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        if self.page.stream {
+            self.stream_rows(buf, p, a);
+        } else if self.history_visible() {
+            self.flow_rows(buf, p, a);
+        } else if a.height >= 9 {
+            let y = self
+                .sizes
+                .source
+                .map_or(a.height / 2, |v| v.saturating_sub(a.y))
+                .clamp(4, a.height - 5);
+            let (s, f) = self.split(buf, a, y, true);
+            self.source_rows(buf, p, s);
+            self.flow_rows(buf, p, f);
+        } else if self.page.focus == Pane::Flow {
+            self.flow_rows(buf, p, a);
+        } else {
+            self.source_rows(buf, p, a);
+        }
+    }
+
+    fn right(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let fields = self.page.card.field.is_some();
+        let inspector = matches!(self.page.focus, Pane::Links | Pane::Fields);
+        if a.height >= 12 {
+            let y = self
+                .sizes
+                .source
+                .map_or((a.height / 2).max(10).min(a.height - 4), |v| {
+                    v.saturating_sub(a.y)
+                })
+                .clamp(7, a.height - 4);
+            let (b, l) = self.split(buf, a, y, false);
+            self.bytes_rows(buf, p, b);
+            self.link_rows(buf, p, l, fields);
+        } else if inspector {
+            self.link_rows(buf, p, a, fields);
+        } else {
+            self.bytes_rows(buf, p, a);
+        }
+    }
+
+    fn layout(&mut self, buf: &mut Buffer, p: &Pool, a: Rect) {
+        let w = a.width;
+        let pane = self.page.focus;
+        if w >= 78 && a.height >= 10 {
+            let t = self
+                .sizes
+                .tree
+                .unwrap_or((w / 5).clamp(17, 40))
+                .clamp(15, w - 60);
+            let b = self
+                .sizes
+                .inspect
+                .unwrap_or((w.saturating_mul(7) / 20).clamp(29, 58))
+                .clamp(28, w - t - 32);
+            let (tree, rest) = self.divide(buf, a, t, Divider::Tree);
+            let (main, detail) = self.divide(buf, rest, rest.width - b - 1, Divider::Inspect);
+            self.tree_rows(buf, p, tree);
+            self.center(buf, p, main);
+            self.right(buf, p, detail);
+        } else if w >= 58 && a.height >= 9 {
+            if pane == Pane::Tree {
+                let (tree, main) = self.divide(
+                    buf,
+                    a,
+                    self.sizes.tree.unwrap_or(w / 3).clamp(14, w - 31),
+                    Divider::Tree,
+                );
+                self.tree_rows(buf, p, tree);
+                self.center(buf, p, main);
+            } else {
+                let right = self
+                    .sizes
+                    .inspect
+                    .unwrap_or((w / 2).min(34))
+                    .clamp(26, w - 28);
+                let (main, detail) = self.divide(buf, a, w - right - 1, Divider::Inspect);
+                self.center(buf, p, main);
+                self.right(buf, p, detail);
+            }
+        } else {
+            let primary = matches!(pane, Pane::Tree | Pane::Source | Pane::Flow | Pane::Stream);
+            let a = if primary && a.height >= 6 && self.page.card.id.is_some() {
+                self.summary(buf, p, row(a, 0));
+                Rect::new(a.x, a.y + 1, a.width, a.height - 1)
+            } else {
+                a
+            };
+            match pane {
+                Pane::Tree => self.tree_rows(buf, p, a),
+                Pane::Stream => self.stream_rows(buf, p, a),
+                Pane::Source => self.source_rows(buf, p, a),
+                Pane::Flow => self.flow_rows(buf, p, a),
+                Pane::Bytes => self.bytes_rows(buf, p, a),
+                Pane::Links | Pane::Fields => self.link_rows(buf, p, a, pane == Pane::Fields),
+            }
+        }
+    }
+
+    pub(super) fn paint(&mut self, buf: &mut Buffer, p: &Pool, state: &Status) {
+        self.hits.clear();
+        self.panels.clear();
+        let a = buf.area;
+        self.sizes.width = a.width;
+        let (w, h) = (a.width, a.height);
+        if w < 26 || h < 7 {
+            put(buf, row(a, 0), "HALO  enlarge terminal", Color::Reset);
+            self.motion.finish(buf, Rect::default(), Rect::default());
+            return;
+        }
+        buf.set_style(a, Style::default().bg(BASE).fg(TEXT));
+        let published = self.header(buf, p, state);
+        let rule = "─".repeat(w as usize);
+        for y in [2, h - 2] {
+            put(buf, row(a, y), &rule, RULE);
+        }
+        let body = Rect::new(0, 3, w, h - 5);
+        if let Some(scroll) = self.help {
+            let scroll = scroll
+                .min((HELP.len() + view::HELP.len() + 1).saturating_sub(body.height as usize));
+            self.help = Some(scroll);
+            let values = format!(
+                "  {} paths missing    {} excluded    {} lost hints    {} retries",
+                p.stats().path_gaps,
+                state.excluded,
+                state.lost,
+                state.retries
+            );
+            let items = HELP
+                .iter()
+                .chain(view::HELP)
+                .map(|s| s.to_string())
+                .chain([values]);
+            for (i, line) in items.skip(scroll).take(body.height as usize).enumerate() {
+                let ink = if line.starts_with(' ') {
+                    Style::default().fg(TEXT)
+                } else {
+                    bold(FOCUS)
+                };
+                put(buf, rest(row(body, i as u16), 1), line, ink);
+            }
+        } else {
+            self.layout(buf, p, body);
+        }
+        self.footer(buf);
+        if let Some(edit) = &self.edit {
+            let n = (edit.suggestions.len() as u16).min(body.height);
+            for (i, &id) in edit.suggestions.iter().take(n as usize).enumerate() {
+                let r = row(a, h - 2 - n + i as u16);
+                let style = if i == edit.selected {
+                    bold(FOCUS).bg(SELECT)
+                } else {
+                    Style::default().fg(TEXT).bg(BASE)
+                };
+                put(buf, r, " ".repeat(w as usize), style);
+                let text = format!(
+                    " {} {}",
+                    if i == edit.selected { "›" } else { " " },
+                    view::clean(p.get(id).unwrap().name)
+                );
+                put(buf, r, text, style);
+                self.hits.push((r, Action::Open(id)));
+            }
+        } else if self.help.is_none() {
+            if let Some(hover) = self.hover {
+                if let Some((r, _)) = self.hits.iter().rev().find(|(_, a)| *a == hover) {
+                    let style = if matches!(hover, Action::Resize(_)) {
+                        Style::default().fg(FOCUS)
+                    } else {
+                        Style::default().add_modifier(Modifier::UNDERLINED)
+                    };
+                    buf.set_style(*r, style);
+                }
+            }
+        }
+        let active = self
+            .panels
+            .iter()
+            .find(|(k, _)| *k == self.page.focus)
+            .map_or(Rect::default(), |(_, r)| row(*r, 0));
+        self.motion.finish(buf, active, published);
+    }
 }

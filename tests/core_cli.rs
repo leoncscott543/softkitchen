@@ -471,3 +471,70 @@ fn voices_build() {
     session.quit();
     assert!(session.child.wait().unwrap().success());
 }
+
+#[test]
+fn navigate_an_appending_trace_from_a_line_to_a_bit_and_back() {
+    let p = Project::new();
+    p.put("main.py", b"def f(x):\r\n    return x");
+    let private = Project::new();
+    private.put("trace", b"");
+    let trace = private.0.join("trace");
+    let args = ["--events", trace.to_str().unwrap()];
+    let mut session = Live::new(&p.0, &args);
+    let first = session.until("main.py");
+    let file = first.split_whitespace().next().unwrap();
+    session.ask("tree", "paths through");
+    session.ask("line main.py:2", "No recorded mapping");
+    let mut log = fs::OpenOptions::new().append(true).open(&trace).unwrap();
+    log.write_all(b"CPY1\t3.11.9\tmain.py\t870998ee0f9f2938fcede5fa6a6660ac3e7985e9070fbe36dccbd38338f20094\n1\t2\t2\tLOAD_FAST\t7c00\tf\tin\tx\t-7\n").unwrap();
+    let op = session.until("LOAD_FAST");
+    let id = op.split_whitespace().next().unwrap();
+    session.until("x = -7");
+    session.ask("pause", "held at #");
+    log.write_all(b"2\t2\t4\tRETURN_VALUE\t5300\tf\tout\treturn\t-7\nend\t2\tok\n")
+        .unwrap();
+    let line = session.ask("line main.py:2", "cpython [#");
+    assert!(line.contains(id) && line.contains("LOAD_FAST"), "{line}");
+    session.ask(&format!("show {id}@0.2"), "byte 0   bit 2 = 1");
+    session.ask(&format!("show {id}@2.0"), "no such record");
+    session.ask(&format!("fields {id} 0 0"), "0x");
+    session.ask(&format!("links {id}"), "input x [#");
+    session.ask("count type=execution", "1 matches through");
+    session.ask("live", "live");
+    session.until("trace complete");
+    session.ask("count type=execution", "2 matches through");
+    session.ask("count rel=precedes", "1 matches through");
+    p.save("main.py", "pass\npass");
+    session.until("9 B  body=");
+    session.ask("line main.py:2", "No recorded mapping");
+    session.ask(&format!("line {file}:2"), "RETURN_VALUE");
+    session.quit();
+    assert!(session.child.wait().unwrap().success());
+    assert!(p.once(&args).contains("digest differs"));
+}
+
+#[test]
+fn reject_private_logs_inside_the_project_without_running_it() {
+    let p = Project::new();
+    p.put("main.py", "open('ran','w').close()");
+    p.put("events", "invalid");
+    let result = Command::new(BIN)
+        .args(["--core", "--once", "--events"])
+        .arg(p.0.join("events"))
+        .arg(&p.0)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("outside"));
+    assert!(result.stdout.is_empty());
+    let outside = Project::new();
+    outside.put("events", b"CPY");
+    let gaps = p.once(&[
+        "--events",
+        outside.0.join("events").to_str().unwrap(),
+        "--query",
+        "kind=gap",
+    ]);
+    assert!(gaps.contains("truncated CPython trace"), "{gaps}");
+    assert!(!p.0.join("ran").exists());
+}

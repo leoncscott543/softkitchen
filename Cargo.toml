@@ -31,8 +31,14 @@ gimli = { version = "0.32.3", default-features = false, features = ["read", "std
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "fast_fmt"] }
 
 [target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
-crossterm = { version = "0.28.1", default-features = false, features = ["events", "windows"] }
+crossterm = { version = "0.28.1", default-features = false, features = ["events", "event-stream", "windows"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 notify = "8.2"
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+# 0.19 through 0.21 need a newer integer API than Rust 1.85.
+tachyonfx = { version = "=0.18.0", default-features = false, features = ["std", "std-duration"] }
+throbber-widgets-tui = { version = "0.9", default-features = false }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
 unicode-width = { version = "0.2", default-features = false }
 
 [target.'cfg(unix)'.dependencies]

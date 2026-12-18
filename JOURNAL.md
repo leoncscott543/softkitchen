@@ -105,3 +105,7 @@ Keep [agent attachments out of new captures](halo/ARCHITECTURE.md#the-project-do
 The note said “I still expect 2.” The program printed `10`. The copy wouldn't build. Take the compiler log away and I can still point to the missing header on the second line of `main.c`. I can't quote the compiler anymore. I never knew the contents of the header from those records.
 
 We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved revision. Give each reader [only what it can use now](hotskillet/RUNTIME.md#give-another-agent-the-same-context). What happens when we have to take that same evidence away in the middle of a conversation?
+
+## 2026-12-18 · What if the person reading stops?
+
+An open terminal can be slower than the project it watches. We held a slice of the newest page and kept filling that very page from another thread. When the reader returned, the old bytes were still at the same address. [Give a reader its own index](halo/ARCHITECTURE.md#5-design-memory-around-the-work) and let it take its time. When an object decoder falls behind, keep the file and mark the missing explanation.

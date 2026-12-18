@@ -6,11 +6,15 @@ Halo builds and runs the project, then watches for edits. Press Enter or Ctrl+C 
 
 ## Inspect any folder
 
-Run `halo --core .` in a directory, even an empty one. Halo watches regular files and indexes their versions in memory. You can keep using your own builder. New native objects can appear as sections, symbols and x86 instructions. Inspection leaves the working directory and saved history alone. Closing the session releases its data.
+Run `halo --core .` in a directory, even an empty one. Halo watches regular files and indexes their versions in memory. You can keep using your own builder. New native objects can appear as sections, symbols and x86 instructions. Inspection leaves the working directory and saved history alone. By default closing the session releases its data.
 
 Press Space to hold or resume. Use arrows to move, Enter to inspect a row or follow a connection, left and right to step through bytes, and Esc to go back. Press `/`, type `kind=file head` or `op=mov`, then press Enter. Press `p` to pin an instruction and compare the next one. Press `?` for help or `q` to close. Set `NO_COLOR` for a monochrome view.
 
 Use `halo --core --once .` for one listing or `halo --core --plain .` for a stream. Send `count kind=file head`, `show main.c`, `pause`, `live` or `q` on standard input. Redirect output outside the folder being watched.
+
+Try `find source=main.c:4` or `measure kind=instruction` in a plain session. `save PATH.core.halo` writes a new local file outside the project. `share` on Linux or Windows prints a command for a second local reader. Both include **all captured records** up to the current or paused position, even when a filter hides some. They can expose private files and compiler output. Use only trusted local storage. Windows shares use a temporary file. Linux shares require access to the publishing process.
+
+For a single pass, run `halo --core --once --save draft.core.halo hello-world` then `halo --core --open draft.core.halo --query "kind=file"`. Core snapshots use a separate format from restorable project documents. Keep the original source and project history.
 
 For a trusted C or standalone Rust example, try `halo --core --build --query "kind=instruction" hello-world`. This compiles a temporary copy without launching the product. The compiler and linker run with your permissions. Source associations depend on debug information. Instruction bytes describe the recorded artifacts. Actual execution is outside the scope of Core.
 

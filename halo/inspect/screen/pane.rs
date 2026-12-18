@@ -48,8 +48,12 @@ impl Screen {
             list.push("  STREAM     KIND          SUBJECT".into());
             list.push(String::new());
             top = self.position.saturating_sub(slots - 1);
-            let query = self.selection();
-            let ids: Vec<_> = p.select(&query).skip(top).take(slots + 1).collect();
+
+            let ids: Vec<_> = p
+                .select_at(&self.query, self.cut(p))
+                .skip(top)
+                .take(slots + 1)
+                .collect();
             more = ids.len() > slots;
             if ids.is_empty() {
                 list.push("  No matches. Esc clears the filter.".into());
@@ -181,8 +185,8 @@ fn detail(
             let start = if src == id { byte } else { 0 }.min(b.len());
             let preview = b
                 .slice(start..b.len().min(start.saturating_add(width * 3)))
-                .unwrap()
-                .to_vec();
+                .unwrap();
+            let preview = preview.as_slice();
             let text = String::from_utf8_lossy(&preview);
             if !text.contains('\0') {
                 excerpt(&mut lines, &text, width);

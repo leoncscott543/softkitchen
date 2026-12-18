@@ -4,7 +4,16 @@ use super::{Capture, Evidence, Feed, Id, Kind, Relation, Result};
 use gimli::{Dwarf, EndianSlice, RunTimeEndian, SectionId};
 use iced_x86::{Decoder, DecoderOptions, Mnemonic};
 use object::{Architecture, Object, ObjectSection, ObjectSymbol, SectionKind};
-use std::{collections::HashMap, ops::Range, path::Path};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    path::Path,
+    sync::{
+        Arc,
+        mpsc::{self, SyncSender, TrySendError},
+    },
+    thread::{Scope, ScopedJoinHandle},
+};
 
 const MAX_INSTRUCTIONS: usize = 100_000;
 
@@ -22,16 +31,60 @@ pub(super) fn index(c: &Capture<'_>, id: Id, kind: Kind, bytes: &[u8]) -> Result
     index_object(c.feed, Some(c), id, kind, bytes, &obj)
 }
 
+/// At most two queued file handles plus the one currently being decoded.
+/// The directory observer never sends on a full queue. Its file record
+/// remains valid and carries an explicit gap if decoding fell behind.
+pub(crate) struct Arrivals(SyncSender<(Id, Arc<Vec<u8>>)>);
+
+impl Arrivals {
+    pub(crate) fn start<'s, 'env: 's>(
+        feed: &'s Feed,
+        scope: &'s Scope<'s, 'env>,
+    ) -> (Self, ScopedJoinHandle<'s, std::result::Result<(), String>>) {
+        let (sender, receiver) = mpsc::sync_channel::<(Id, Arc<Vec<u8>>)>(2);
+        let decoder = scope.spawn(move || {
+            feed.produce(|| {
+                let mut seen = Objects::default();
+                for (id, bytes) in receiver {
+                    if feed.stopping() {
+                        break;
+                    }
+                    seen.observe(feed, id, &bytes).map_err(|e| e.to_string())?;
+                    feed.flush();
+                }
+                Ok(())
+            })
+        });
+        (Self(sender), decoder)
+    }
+
+    pub(crate) fn offer(
+        &self,
+        feed: &Feed,
+        file: Id,
+        bytes: &Arc<Vec<u8>>,
+    ) -> std::result::Result<(), String> {
+        if object::FileKind::parse(bytes.as_slice()).is_err() {
+            return Ok(());
+        }
+        match self.0.try_send((file, bytes.clone())) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => {
+                coverage(feed, file, "native-queue-full").map_err(|e| e.to_string())
+            }
+            Err(TrySendError::Disconnected(_)) if feed.stopping() => Ok(()),
+            Err(TrySendError::Disconnected(_)) => Err("object decoder stopped".into()),
+        }
+    }
+}
+
 /// A newly observed object is its own witness. It has no known compiler or
 /// inputs. Never match an external debug path against a coincidental filename.
 #[derive(Default)]
-pub(crate) struct Arrivals(HashMap<u32, Id>);
+struct Objects(HashMap<u32, Id>);
 
-impl Arrivals {
-    pub(crate) fn observe(&mut self, feed: &Feed, file: Id, bytes: &[u8]) -> Result<()> {
-        if object::FileKind::parse(bytes).is_err() {
-            return Ok(());
-        }
+impl Objects {
+    fn observe(&mut self, feed: &Feed, file: Id, bytes: &[u8]) -> Result<()> {
         let Ok(obj) = object::File::parse(bytes) else {
             return Ok(());
         };
@@ -308,6 +361,9 @@ impl DecoderIndex<'_> {
                 )?;
             }
             self.remaining -= 1;
+            if self.remaining % 64 == 0 {
+                p.publish_ready();
+            }
         }
         Ok(())
     }
@@ -382,4 +438,38 @@ fn locations(obj: &object::File<'_>, c: &Capture<'_>) -> Result<Vec<(Range<u64>,
         }
     }
     Ok(out)
+}
+
+#[test]
+fn saturated_decoder_keeps_the_original_file_and_records_missing_coverage() {
+    use halo_core::{Limits, Query};
+    let (feed, mut index) = Feed::pair(Limits::default()).unwrap();
+    let (tx, _rx) = mpsc::sync_channel(0);
+    let queue = Arrivals(tx);
+    let mut raw = vec![0; 64];
+    raw[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    let file = feed
+        .pool
+        .write()
+        .unwrap()
+        .put("opaque", "binary", &raw)
+        .unwrap();
+    queue.offer(&feed, file, &Arc::new(raw)).unwrap();
+    feed.flush();
+    index.advance(usize::MAX);
+    let p = index.pool();
+    assert_eq!(p.head("opaque"), Some(file));
+    let gap = p
+        .select(&Query::parse("kind=gap type=native-queue-full").unwrap())
+        .next()
+        .unwrap();
+    assert_eq!(
+        p.get(p.incoming(file).next().unwrap())
+            .unwrap()
+            .link
+            .unwrap()
+            .from,
+        gap
+    );
+    assert_eq!(p.stats().path_gaps, 0);
 }

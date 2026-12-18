@@ -6,7 +6,7 @@ pub(super) use native::Arrivals;
 
 use super::Feed;
 use crate::supervisor::{Stage, process::Running};
-use halo_core::{Bytes, Evidence, Id, Kind, Relation};
+use halo_core::{Bytes, Evidence, Id, Kind, Prepared, Relation};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -16,13 +16,13 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::Command,
-    sync::mpsc::Receiver,
+    sync::{Arc, mpsc::Receiver},
     thread,
     time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-type Files = BTreeMap<String, (Id, Bytes)>;
+type Files = BTreeMap<Arc<str>, (Id, Bytes)>;
 
 pub(super) fn consume(feed: &Feed, jobs: Receiver<()>) -> std::result::Result<bool, String> {
     let mut ok = true;
@@ -76,19 +76,9 @@ fn clang() -> OsString {
 
 impl<'a> Capture<'a> {
     fn start(feed: &'a Feed) -> Result<Self> {
-        let (id, files) = {
+        let (id, at, count) = {
             let mut p = feed.pool.write().unwrap();
             let at = p.len();
-            let files = p
-                .heads()
-                .filter_map(|id| {
-                    let r = p.get(id)?;
-                    if r.kind != Kind::File {
-                        return None;
-                    }
-                    Some((r.name.to_string(), (id, p.bytes(id)?)))
-                })
-                .collect();
             let id = p.add(
                 Kind::Build,
                 &format!("worktree at #{at}"),
@@ -96,8 +86,18 @@ impl<'a> Capture<'a> {
                 None,
                 Evidence::Observed,
             )?;
-            (id, files)
+            (id, at, p.path_count())
         };
+        let mut files = Files::new();
+        for ordinal in 0..count {
+            if feed.stopping() {
+                break;
+            }
+            let member = feed.pool.read().unwrap().file_at(ordinal, at);
+            if let Some((path, value)) = member {
+                files.insert(path, value);
+            }
+        }
         let stage = Stage::new(id.number().into())?;
         Ok(Self {
             feed,
@@ -156,7 +156,23 @@ impl<'a> Capture<'a> {
         ty: &str,
         bytes: Option<&[u8]>,
     ) -> Result<Id> {
-        let material = bytes.map(halo_core::Prepared::new).transpose()?;
+        self.output_prepared(
+            action,
+            kind,
+            name,
+            ty,
+            bytes.map(Prepared::new).transpose()?,
+        )
+    }
+
+    fn output_prepared(
+        &self,
+        action: Id,
+        kind: Kind,
+        name: &str,
+        ty: &str,
+        material: Option<Prepared<'_>>,
+    ) -> Result<Id> {
         let mut p = self.feed.pool.write().unwrap();
         let id = p.add_prepared(kind, name, ty, material, Evidence::Observed)?;
         p.connect(
@@ -167,6 +183,7 @@ impl<'a> Capture<'a> {
             Some(self.id),
             Evidence::Observed,
         )?;
+        p.publish();
         drop(p);
         self.feed.reader.unpark();
         Ok(id)
@@ -199,18 +216,22 @@ impl<'a> Capture<'a> {
                 Some(self.id),
                 Evidence::Observed,
             )?;
-            for &src in inputs {
+            id
+        };
+        for batch in inputs.chunks(64) {
+            let mut p = self.feed.pool.write().unwrap();
+            for &src in batch {
                 p.connect(
                     src,
                     Relation::Input,
-                    id,
+                    action,
                     "argument",
                     Some(self.id),
                     Evidence::Declared,
                 )?;
             }
-            id
-        };
+            p.publish_ready();
+        }
         let log = self.stage.path().join("compiler.log");
         let output = File::create(&log)?;
         let mut cmd = Command::new(program);
@@ -265,7 +286,7 @@ impl<'a> Capture<'a> {
         if path.metadata()?.len() > 128 << 20 {
             return Err(format!("{name} exceeds the artifact limit").into());
         }
-        let bytes = fs::read(&path)?;
+        let bytes = Arc::new(fs::read(&path)?);
         let ty = match kind {
             Kind::Ir => "llvm",
             Kind::Object => "object",
@@ -273,7 +294,7 @@ impl<'a> Capture<'a> {
             Kind::Image if bytes.starts_with(b"\x7fELF") => "elf",
             _ => "image",
         };
-        let id = self.output(action, kind, name, ty, Some(&bytes))?;
+        let id = self.output_prepared(action, kind, name, ty, Some(Prepared::shared(&bytes)?))?;
         match kind {
             Kind::Ir => ir::index(self, id, &bytes)?,
             Kind::Object | Kind::Image => native::index(self, id, kind, &bytes)?,
@@ -286,12 +307,12 @@ impl<'a> Capture<'a> {
         let raw = fs::read(self.stage.path().join(name))?;
         let list = self.output(action, Kind::Data, name, "depfile", Some(&raw))?;
         let names = dependencies(&String::from_utf8_lossy(&raw));
-        let mut p = self.feed.pool.write().unwrap();
         for path in names {
+            let mut p = self.feed.pool.write().unwrap();
             if path == entry {
                 continue;
             }
-            if let Some(&(file, _)) = self.files.get(&path) {
+            if let Some(&(file, _)) = self.files.get(path.as_str()) {
                 p.connect(
                     file,
                     Relation::Input,
@@ -330,7 +351,7 @@ impl<'a> Capture<'a> {
             if self.feed.stopping() {
                 return Err("cancelled".into());
             }
-            let path = root.join(name);
+            let path = root.join(name.as_ref());
             fs::create_dir_all(path.parent().unwrap())?;
             let mut out = File::create_new(path)?;
             for chunk in bytes.chunks() {

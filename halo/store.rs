@@ -1,7 +1,8 @@
 //! A revision, its path index and any new file bodies commit together.
 //! Identical bodies share storage even across renames and failed builds.
 
-use redb::{Database, ReadableTable, TableDefinition};
+use redb::backends::FileBackend;
+use redb::{Database, ReadableTable, StorageBackend, TableDefinition};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -15,6 +16,7 @@ pub const MAX_BYTES: usize = 128 * 1024 * 1024;
 
 type Hash = [u8; 32];
 const VERSION: u32 = 1;
+const PAGE_BYTES: u64 = 4096;
 const PROJECT: TableDefinition<&str, (u32, u128)> = TableDefinition::new("halo.project");
 const REVISIONS: TableDefinition<u64, (u64, &str, Hash)> = TableDefinition::new("halo.revisions");
 const PATHS: TableDefinition<(u64, &str), &Hash> = TableDefinition::new("halo.paths");
@@ -34,6 +36,36 @@ fn state_label(state: &str) -> Result<&str, &'static str> {
         "launched" | "failed" => Ok(state),
         _ => Err("invalid revision state"),
     }
+}
+
+// Halo v1 uses redb 2.6's 4 KiB pages. Check the extent before opening a copy:
+// a short header can stall Windows reads, and a missing whole page can trip
+// redb's layout assertion. The backend already holds the document lock.
+fn check_extent(file: &FileBackend) -> Result<(), Box<dyn Error>> {
+    const INCOMPLETE: &str = "incomplete .halo document. Copy it again after closing Halo";
+    let length = file.len()?;
+    if length < PAGE_BYTES || length % PAGE_BYTES != 0 {
+        return Err(INCOMPLETE.into());
+    }
+    // See redb 2.6.3, tree_store/page_store/{header,layout}.rs. Read only
+    // the five little-endian layout fields. Widen before multiplying.
+    let header = file.read(0, 32)?;
+    let field = |start: usize| {
+        u128::from(u32::from_le_bytes(
+            header[start..start + 4].try_into().unwrap(),
+        ))
+    };
+    let (page_size, overhead, capacity, full, tail) =
+        (field(12), field(16), field(20), field(24), field(28));
+    if page_size != u128::from(PAGE_BYTES) || capacity == 0 || full + tail == 0 || tail > capacity {
+        return Err("invalid project store header".into());
+    }
+    let pages = 1 + full * (overhead + capacity) + if tail == 0 { 0 } else { overhead + tail };
+    // A longer file may be recoverable after an interrupted resize.
+    if pages > u128::from(length / PAGE_BYTES) {
+        return Err(INCOMPLETE.into());
+    }
+    Ok(())
 }
 
 fn check_file(path: &str, size: usize, remaining: &mut usize) -> Result<(), &'static str> {
@@ -110,12 +142,14 @@ impl Store {
                     return Err("project store cannot be a reparse point".into());
                 }
             }
-            if !meta.is_file() || meta.len() == 0 {
+            if !meta.is_file() {
                 return Err("expected an existing project store".into());
             }
+            let backend = FileBackend::new(file)?;
+            check_extent(&backend)?;
             let db = Database::builder()
                 .set_cache_size(16 << 20)
-                .create_file(file)?;
+                .create_with_backend(backend)?;
             let tx = db.begin_read()?;
             let (version, id) = tx
                 .open_table(PROJECT)?
@@ -320,6 +354,28 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), contents);
         }
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn partial_copies_are_rejected_without_changing_the_source_or_copy() {
+        let original = temporary();
+        let copy = temporary();
+        let store = Store::create(&original).unwrap();
+        let files = Files::from([("main.py".into(), b"print(2)".to_vec())]);
+        store.save(&files, "launched").unwrap();
+        drop(store);
+        let bytes = fs::read(&original).unwrap();
+        let page = PAGE_BYTES as usize;
+        for size in [12, page - 1, page, bytes.len() - page, bytes.len() - 1] {
+            fs::write(&copy, &bytes[..size]).unwrap();
+            assert!(matches!(Store::open(&copy), Err(e) if e.contains("incomplete")));
+            assert_eq!(fs::read(&copy).unwrap(), bytes[..size]);
+        }
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+        fs::copy(&original, &copy).unwrap();
+        assert_eq!(Store::open(&copy).unwrap().load(None).unwrap(), files);
+        fs::remove_file(copy).unwrap();
+        fs::remove_file(original).unwrap();
     }
 
     #[cfg(unix)]

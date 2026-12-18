@@ -28,6 +28,8 @@ From then on, the product has a continuing identity. Each binary has its own dig
 
 ### Replacing Halo itself
 
+A transfer can stop after writing part of a document. Halo v1 uses 4 KiB pages. Before [opening a store](store.rs), Halo locks the same file it inspected and checks its length against the page counts in the first 32 bytes. A short copy gets a new-copy instruction before restore creates a destination. The check follows the [redb 2.6 header](https://github.com/cberner/redb/blob/v2.6.3/src/tree_store/page_store/header.rs) and [region layout](https://github.com/cberner/redb/blob/v2.6.3/src/tree_store/page_store/layout.rs). Revisit it when changing storage formats. A complete length alone says nothing about the contents. Revision and file hashes still matter.
+
 A person can try a new Halo and keep the version that worked for them. [Delivery](../CONTRIBUTING.md#what-reaches-a-release) gives each release a new version, a source commit and a digest. The platform tests exercise the assembled file before it leaves the draft. A second download checks the published bytes against the same build. Keep the earlier version available and fix regressions in a new release.
 
 The checks exercise the examples and recovery paths in this repository. They cannot promise an older binary will understand a newer document. Keep a copy of the document before changing versions. Continuing a running process across a Halo upgrade remains an open problem.

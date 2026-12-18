@@ -146,6 +146,11 @@ impl Session {
         };
         if modern {
             result["resultType"] = json!("complete");
+            // Typed clients require both cache fields to decode discovery and lists.
+            if matches!(method, "server/discover" | "tools/list") {
+                result["ttlMs"] = json!(0);
+                result["cacheScope"] = json!("private");
+            }
         }
         Ok(result)
     }

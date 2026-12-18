@@ -38,6 +38,12 @@ let file = project.view().head("main.c");
 
 The image and a live `reader.pool()` support the same calls. A [saved image](CORE.md#save-one-moment) keeps its session and bookmarks. Watching the folder afresh starts a new session.
 
+## Hand off one moment
+
+Keep the `at` from a query. With the same recording open, give that string to a new reader. Use `{"select":{"since":"<bookmark>"}}` to see what arrived next. For an earlier file, pass the bookmark as `at` to `halo_read`. A revision link points from the new file ID to its predecessor. Read those two IDs when the contents matter.
+
+The bookmark sets a position. The recording determines what a reader can access. To withhold later changes, [save the held prefix](CORE.md#save-one-moment) and open only that image. A reader given the full image can look past the bookmark.
+
 ## Give an agent two tools
 
 In a trusted MCP client, launch `halo` over stdio. Use absolute paths if the client starts elsewhere.

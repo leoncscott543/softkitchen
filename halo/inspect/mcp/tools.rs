@@ -357,11 +357,11 @@ fn describe<T: Tool>(name: &str, description: &str) -> Value {
 pub(super) fn list() -> Value {
     let query = describe::<Query>(
         "halo_query",
-        "Query one Core moment, newest first. State lists path heads, history lists one path, and from/to return recorded links. Continue with the same at and next as before.",
+        "Query 1–64 records, newest first. Use state for path heads, since for changes after a moment, history for one path and from/to for links. Continue with the same at and pass next as before.",
     );
     let read = describe::<Read>(
         "halo_read",
-        "Read an observed ID or exact project path. Use at to hold a moment. Data is text, hex or null when no bytes were captured. Continue with the record ID and next as offset.",
+        "Read up to 4096 bytes by ID or exact project path. Use at to hold a moment. Data is text, hex or null when no bytes were captured. Continue with the record ID and next as offset.",
     );
     json!({"tools":[query, read]})
 }

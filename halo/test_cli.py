@@ -104,7 +104,13 @@ class TerminalTest(unittest.TestCase):
                 self.assertEqual(result["structuredContent"], json.loads(result["content"][0]["text"]))
                 return result["structuredContent"]
 
-        tools = request("tools/list")["tools"]
+        discovery = request("server/discover")
+        self.assertIn("2026-07-28", discovery["supportedVersions"])
+        listing = request("tools/list")
+        for result in (discovery, listing):
+            self.assertEqual(result["ttlMs"], 0)
+            self.assertEqual(result["cacheScope"], "private")
+        tools = listing["tools"]
         self.assertEqual([t["name"] for t in tools], ["halo_query", "halo_read"])
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
         return tool

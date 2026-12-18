@@ -117,3 +117,9 @@ I can hand you the exact file I was looking at. Can I also hand you the moment? 
 Give a person and an agent [the same typed way to look](halo/ARCHITECTURE.md#reading-at-the-event-horizon). Keep the file, the moment and the connection distinct. How much of that moment could we still open after closing the project?
 
 We saved a Core image, closed the reader and edited the file. A second process could still use the first reader's bookmark and ID to find the original bytes. That makes a useful handoff. Opening the folder afresh gives us a new history.
+
+## 2026-12-18 · What can a bookmark tell a stranger?
+
+We replayed ten Softkitchen revisions through Core. A fresh agent got [one bookmark](halo/ARCHITECTURE.md#reading-at-the-event-horizon) three revisions from the end. At first the client could not even discover the tools. Two missing cache fields stopped it before the first question.
+
+With discovery fixed, the agent identified all 15 changed files and their earlier IDs where they existed. It could tell us how the reader changed. It missed Hot Skillet's role and spent 47 of 102 reads on lockfiles. What would have let it ask a smaller question?

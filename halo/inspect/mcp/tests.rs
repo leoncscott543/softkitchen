@@ -40,6 +40,8 @@ fn discovery_and_initialization_are_independent() {
     assert!(send(None, "notifications/cancelled", json!({"requestId":"done"})).is_none());
     let tools = send(Some("list"), "tools/list", json!({})).unwrap();
     assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 2);
+    assert!(tools["result"].get("ttlMs").is_none());
+    assert!(tools["result"].get("cacheScope").is_none());
     let unknown = send(
         Some("tool"),
         "tools/call",

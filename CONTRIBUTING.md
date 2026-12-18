@@ -39,6 +39,8 @@ python -B scripts/kitchen.py ship --proof "Started the sample, saved invalid C a
 
 Supply your own observations. `ship` brings in a clean merge of current main, prepares the version if needed, runs local checks, pushes and opens or reuses the issue's pull request. It requests GitHub auto-merge and follows the exact revision through the resulting main build. An external contributor can do the same checks locally and open a PR from a fork. A maintainer handles the merge.
 
+The PR inherits the open issue's labels and milestone. Labels already on the PR and a reviewer's choice of milestone stay in place. The **in progress** label belongs to the issue alone. Merging a PR with `Closes #42` into main closes that issue. A [separate job](.github/workflows/issue.yml) removes the work label after checking that the issue is still closed. That job can edit issues and never checks out PR code.
+
 * Use `--draft` with `ship` to leave the PR open for a decision. Mark it ready on GitHub before shipping again. Disable auto-merge on the PR to pause an active delivery.
 * Use `--detach` to leave GitHub working. Resume with `python -B scripts/kitchen.py follow 123` using the **PR number**. Check the links it prints. A changed head, a conflict or a failed job needs attention.
 * On failure, read the first failing job and reproduce it. Save a fix on the same feature branch. If main moved, run `ship` again. Resolve conflicts with the other owner. Preserve their commits and avoid force pushes.

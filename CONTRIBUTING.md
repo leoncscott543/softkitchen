@@ -43,7 +43,8 @@ The PR inherits the open issue's labels and milestone. Labels already on the PR 
 
 * Use `--draft` with `ship` to leave the PR open for a decision. Mark it ready on GitHub before shipping again. Disable auto-merge on the PR to pause an active delivery.
 * Use `--detach` to leave GitHub working. Resume with `python -B scripts/kitchen.py follow 123` using the **PR number**. Check the links it prints. A changed head, a conflict or a failed job needs attention.
-* On failure, read the first failing job and reproduce it. Save a fix on the same feature branch. If main moved, run `ship` again. Resolve conflicts with the other owner. Preserve their commits and avoid force pushes.
+* If another feature lands first, a running `ship` updates its own PR while auto-merge is enabled. It checks for conflicts before merging main, recalculates the release number and tests the combined work before pushing. A changed head, paused merge or conflict stops the update. Detached PRs need another `ship` if they fall behind. `follow` only observes.
+* On failure, read the first failing job and reproduce it. Save a fix on the same feature branch. Resolve conflicts with the other owner. Preserve their commits and avoid force pushes.
 
 `main` is the default branch. For changes that need to be exercised together, open PRs against `develop` and then a PR from `develop` to `main`. Both branches require a current **Kitchen CI** result from GitHub Actions and resolved review conversations. Maintainers can request review. The rules allow one authorized person or agent to ship without a second account. Neither branch accepts direct updates, force pushes or deletion.
 

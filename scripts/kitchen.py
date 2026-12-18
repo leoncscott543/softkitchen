@@ -140,14 +140,18 @@ def save(message, files):
     push(branch)
 
 
-def push(branch):
+def push(branch, verified=None):
     # A file deleted in a later commit would still be public in the branch history.
+    head = git("rev-parse", "HEAD").strip()
+    if feature()[0] != branch or (verified and head != verified):
+        raise ValueError("The branch moved before the push.")
     paths = git("log", "--format=", "--name-only", "-z", "--no-renames",
-                "--diff-merges=first-parent", "origin/main..HEAD")
+                "--diff-merges=first-parent", f"origin/main..{head}")
     for path in filter(None, paths.split("\0")):
         if private(path):
             raise ValueError(f"Private or generated path in branch history: {path}")
-    run("git", "push", "-u", "origin", f"HEAD:refs/heads/{branch}")
+    run("git", "push", "origin", f"{head}:refs/heads/{branch}")
+    run("git", "branch", "--set-upstream-to", f"origin/{branch}", branch)
 
 
 def check():
@@ -221,16 +225,17 @@ def arm(pr, head):
         api("graphql", {"query": query, "variables": {"id": pr["node_id"], "head": head}})
 
 
-def ship(args):
-    branch, number = feature()
+def checked_head(branch, previous=None):
     clean()
-    if not args.proof.strip():
-        raise ValueError("Describe what you ran and what you observed.")
+    if feature()[0] != branch or (previous and git("rev-parse", "HEAD").strip() != previous):
+        raise ValueError("The local branch changed. Check with its owner.")
     run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
     base = git("rev-parse", "origin/main").strip()
     if git("merge-base", base, "HEAD").strip() != base:
         run("git", "merge-tree", "--write-tree", "HEAD", base)
         run("git", "merge", "--no-edit", base)
+    elif previous:
+        raise ValueError("GitHub reports a stale PR but this branch already contains main.")
     paths = version.changes(base)
     if not paths:
         raise ValueError("There are no changes to ship.")
@@ -243,19 +248,51 @@ def ship(args):
     clean()
     if git("rev-parse", "HEAD").strip() != head or feature()[0] != branch:
         raise ValueError("The worktree moved during verification.")
-    push(branch)
-    pr = pull(branch, number, args.proof, args.draft)
-    if args.draft:
-        return
+    return head
+
+
+def require_gate():
     # Refuse to bypass a missing gate even if the local account is an admin.
     rules = api("rules/branches/main")
     if not any(r["type"] == "required_status_checks" and r["parameters"]["strict_required_status_checks_policy"]
                and any(c["context"] == "Kitchen CI" and c["integration_id"] == 15368
                        for c in r["parameters"]["required_status_checks"]) for r in rules):
         raise ValueError("Kitchen CI must be required on main before automatic merge.")
+
+
+def ship(args):
+    branch, number = feature()
+    if not args.proof.strip():
+        raise ValueError("Describe what you ran and what you observed.")
+    head = checked_head(branch)
+    push(branch, head)
+    pr = pull(branch, number, args.proof, args.draft)
+    if args.draft:
+        return
+    require_gate()
     arm(pr, head)
     if not args.detach:
-        follow(pr["number"], head)
+        follow(pr["number"], head, branch=branch)
+
+
+def refresh(pr, branch):
+    # Only the shipping process owns this worktree. A separate 'follow' is an observer.
+    def active(item):
+        return (item["state"] == "open" and not item["draft"] and item["auto_merge"]
+                and item["base"]["ref"] == "main" and item["head"]["ref"] == branch
+                and (item["head"]["repo"] or {}).get("full_name") == REPO
+                and item["head"]["sha"] == pr["head"]["sha"])
+
+    if not active(pr):
+        raise ValueError(f"Check ownership and automatic merge on {pr['html_url']}")
+    print("Another PR landed. Checking the combined work before pushing.", flush=True)
+    head = checked_head(branch, pr["head"]["sha"])
+    require_gate()
+    current = api(f"pulls/{pr['number']}")
+    if not active(current):
+        raise ValueError("The PR changed or automatic merge was paused during verification.")
+    push(branch, head)
+    return head
 
 
 def delivery(run_id, sha):
@@ -278,7 +315,7 @@ def delivery(run_id, sha):
         print(f"Verified download https://github.com/{REPO}/releases/tag/v{version.number(current)}")
 
 
-def follow(number, expected=None, timeout=5400):
+def follow(number, expected=None, timeout=5400, *, branch=None):
     deadline = time.monotonic() + timeout
     previous = None
     while time.monotonic() < deadline:
@@ -289,6 +326,9 @@ def follow(number, expected=None, timeout=5400):
             raise ValueError("PR head or base changed. Verify the new revision.")
         if pr["merged"]:
             event, sha = "push", pr["merge_commit_sha"]
+        elif pr["mergeable_state"] == "behind" and branch:
+            expected = refresh(pr, branch)
+            continue
         elif pr["state"] != "open" or pr["draft"] or pr["mergeable_state"] in {"dirty", "behind"}:
             raise ValueError(f"PR #{number} needs attention: {pr['html_url']}")
         else:

@@ -4,6 +4,7 @@ from argparse import Namespace
 import contextlib
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -84,6 +85,77 @@ class WorktreeTest(unittest.TestCase):
             kitchen.save("No", ["guide.md"])
         self.assertEqual(git("diff", "--cached", "--name-only"), "other")
         self.assertEqual(git("rev-parse", "HEAD"), self.base)
+
+    def parallel_features(self, conflict=False):
+        def version(n):
+            package = f'name = "sample"\nversion = "0.1.{n}"\n'
+            Path("Cargo.toml").write_text("[package]\n" + package, newline="\n")
+            Path("Cargo.lock").write_text("[[package]]\n" + package, newline="\n")
+
+        version(0)
+        git("add", "Cargo.toml", "Cargo.lock")
+        git("commit", "-m", "first release")
+        git("push")
+        kitchen.start(Namespace(issue=7, title=None))
+        with contextlib.chdir(self.root / "softkitchen-7"):
+            version(1)
+            Path("build.rs").write_text("// local feature\n", newline="\n")
+            kitchen.save("second feature", ["build.rs", "Cargo.toml", "Cargo.lock"])
+            old = git("rev-parse", "HEAD")
+        version(1)
+        Path("build.rs" if conflict else "halo.sh").write_text("# other feature\n", newline="\n")
+        git("add", ".")
+        git("commit", "-m", "first feature lands")
+        git("push")
+        self.enterContext(contextlib.chdir(self.root / "softkitchen-7"))
+        return {"number": 12, "head": {"ref": "feature/7", "sha": old,
+                                        "repo": {"full_name": kitchen.REPO}},
+                "base": {"ref": "main"}, "draft": False, "auto_merge": {"merge_method": "merge"},
+                "state": "open", "mergeable_state": "behind", "merged": False, "html_url": "pr/12"}
+
+    def test_ship_rechecks_both_features_and_advances_the_patch(self):
+        pr = self.parallel_features()
+        old = pr["head"]["sha"]
+
+        def response(route):
+            if route == "pulls/12":
+                head = git("rev-parse", "origin/feature/7")
+                if head == old:
+                    return pr
+                return {**pr, "head": {"sha": head}, "merged": True, "merge_commit_sha": "landed"}
+            if route == "rules/branches/main":
+                return [{"type": "required_status_checks", "parameters": {
+                    "strict_required_status_checks_policy": True,
+                    "required_status_checks": [{"context": "Kitchen CI", "integration_id": 15368}]}}]
+            self.assertIn("event=push&head_sha=landed", route)
+            return {"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "success",
+                                       "html_url": "run/5"}]}
+
+        def check():
+            self.assertEqual(git("rev-parse", "origin/feature/7"), old)
+            self.assertTrue(Path("build.rs").exists() and Path("halo.sh").exists())
+            for name in ("Cargo.toml", "Cargo.lock"):
+                self.assertIn('version = "0.1.2"', Path(name).read_text())
+
+        self.api.side_effect = response
+        with patch.object(kitchen, "check", side_effect=check) as tested, patch.object(kitchen, "delivery") as done:
+            kitchen.follow(12, old, branch="feature/7")
+            tested.assert_called_once()
+            done.assert_called_once_with(5, "landed")
+        for ref in (old, "origin/main"):
+            git("merge-base", "--is-ancestor", ref, "origin/feature/7")
+
+    def test_conflict_leaves_both_branches_and_worktree_untouched(self):
+        pr = self.parallel_features(conflict=True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            kitchen.refresh(pr, "feature/7")
+        self.assertEqual(git("rev-parse", "HEAD"), pr["head"]["sha"])
+        self.assertEqual(git("rev-parse", "origin/feature/7"), pr["head"]["sha"])
+        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertEqual(Path("build.rs").read_text(), "// local feature\n")
+        self.assertEqual(git("show", "origin/main:build.rs"), "# other feature")
+        with self.assertRaises(ValueError):
+            kitchen.push("feature/7", self.base)
 
     def test_deleting_a_capture_does_not_make_history_safe_to_push(self):
         git("switch", "-c", "feature/7")
@@ -182,6 +254,28 @@ class ReviewTest(unittest.TestCase):
             git_read.side_effect = [new, old, "scripts/release.py"]
             with self.assertRaises(ValueError):
                 kitchen.delivery(5, "partial")
+
+    def test_only_live_ship_can_update_the_same_active_pr(self):
+        pr = {**self.pr, "head": {"sha": "head", "repo": {"full_name": kitchen.REPO}, "ref": "feature/7"},
+              "mergeable_state": "behind", "auto_merge": {"merge_method": "merge"}}
+        with patch.object(kitchen, "checked_head", return_value="tested") as check, \
+                patch.object(kitchen, "require_gate"), patch.object(kitchen, "push") as push:
+            self.api.return_value = pr
+            with self.assertRaises(ValueError):
+                kitchen.follow(12)
+            for change in ({"auto_merge": None}, {"draft": True}, {"state": "closed"},
+                           {"head": {**pr["head"], "sha": "another"}},
+                           {"head": {**pr["head"], "ref": "feature/8"}},
+                           {"head": {**pr["head"], "repo": {"full_name": "other/repo"}}}):
+                self.api.return_value = {**pr, **change}
+                with self.assertRaises(ValueError):
+                    kitchen.follow(12, "head", branch="feature/7")
+            check.assert_not_called()
+            self.api.return_value = {**pr, "auto_merge": None}
+            with self.assertRaisesRegex(ValueError, "paused"):
+                kitchen.refresh(pr, "feature/7")
+            check.assert_called_once()
+            push.assert_not_called()
 
 
 if __name__ == "__main__":

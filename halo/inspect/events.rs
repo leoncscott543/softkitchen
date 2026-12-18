@@ -7,10 +7,16 @@ use halo_core::{
     Relation::{self, Corresponds, Input, Output, Part, Precedes},
 };
 use smallvec::SmallVec;
-use std::{collections::HashMap, fmt::Write, fs::File, io::Read, path::Path};
+use std::{
+    collections::HashMap,
+    fmt::Write,
+    fs::File,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+};
 
 pub(super) struct Events {
-    file: Option<File>,
+    file: Option<BufReader<File>>,
     trace: Trace,
 }
 
@@ -21,9 +27,23 @@ impl Events {
         }
         let file = File::open(path).map_err(|e| format!("Cannot open event log: {e}"))?;
         Ok(Self {
-            file: Some(file),
+            file: Some(BufReader::with_capacity(4096, file)),
             trace: Trace::default(),
         })
+    }
+
+    // A complete header can order entries the watcher independently finds.
+    // Never open this name. Peeking does not bind the trace or consume bytes.
+    pub(super) fn source_hint(&mut self) -> Option<PathBuf> {
+        let bytes = self.file.as_mut()?.fill_buf().ok()?;
+        let end = bytes.iter().take(512).position(|&b| b == b'\n')?;
+        let line = std::str::from_utf8(&bytes[..end]).ok()?;
+        let mut fields = line.split('\t');
+        let ("CPY1", _, name) = (fields.next()?, fields.next()?, fields.next()?) else {
+            return None;
+        };
+        (!matches!(name, "" | "." | "..") && !name.contains(['/', '\\']))
+            .then(|| PathBuf::from(name))
     }
 
     pub(super) fn poll(&mut self, feed: &Feed, finished: bool) -> Result<(), String> {
@@ -31,18 +51,25 @@ impl Events {
         let Some(file) = &mut self.file else {
             return Ok(());
         };
-        let mut buf = [0; 4096];
         loop {
-            let n = file
-                .read(&mut buf)
+            let buf = file
+                .fill_buf()
                 .map_err(|e| format!("Cannot read event log: {e}"))?;
+            let n = buf.len();
             let consumed = self.trace.read as u64;
-            if n == 0 && !finished && file.metadata().is_ok_and(|m| m.len() >= consumed) {
-                break;
+            if n == 0 {
+                if !finished && file.get_ref().metadata().is_ok_and(|m| m.len() >= consumed) {
+                    break;
+                }
+                self.trace
+                    .ingest(&mut feed.pool.write().unwrap(), &[])
+                    .map_err(|e| e.to_string())?;
+            } else {
+                self.trace
+                    .ingest(&mut feed.pool.write().unwrap(), buf)
+                    .map_err(|e| e.to_string())?;
+                file.consume(n);
             }
-            self.trace
-                .ingest(&mut feed.pool.write().unwrap(), &buf[..n])
-                .map_err(|e| e.to_string())?;
             feed.flush();
             if self.trace.stopped {
                 self.file = None;

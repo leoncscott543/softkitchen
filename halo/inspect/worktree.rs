@@ -149,6 +149,7 @@ struct Tree<'a> {
     arrivals: Option<super::capture::Arrivals>,
     hints: Option<&'a Receiver<PathBuf>>,
     first: Option<&'a Path>,
+    events: Option<super::events::Events>,
     rescan: bool,
 }
 
@@ -172,6 +173,7 @@ impl<'a> Tree<'a> {
             arrivals: None,
             hints: None,
             first: None,
+            events: None,
             rescan: false,
         }
     }
@@ -310,6 +312,28 @@ impl<'a> Tree<'a> {
         Ok(())
     }
 
+    fn poll_events(&mut self) -> Result<(), String> {
+        if let Some(events) = &mut self.events {
+            events.poll(self.feed, false)?;
+        }
+        Ok(())
+    }
+
+    fn service(&mut self, next: &mut Instant, tracing: bool) -> Result<(), String> {
+        if (self.hints.is_some() || self.events.is_some()) && Instant::now() >= *next {
+            if let Some(rx) = self.hints {
+                if let Ok(first) = rx.try_recv() {
+                    self.accept(first, rx)?;
+                }
+            }
+            if tracing {
+                self.poll_events()?;
+            }
+            *next = Instant::now() + YIELD_TO_EDITS;
+        }
+        Ok(())
+    }
+
     /// Never translate a failed enumeration into deletion of an entire subtree.
     fn scan(&mut self, force: bool) -> Result<(), String> {
         // Prioritize the files someone is editing. Generated trees still
@@ -326,6 +350,17 @@ impl<'a> Tree<'a> {
             Visit::Scan
         };
         let mut next_edit = Instant::now();
+        // A recorder can only refer to a file directly in the project root.
+        // Wait for that observation (or the end of the root directory) before
+        // binding the first log byte, then let it advance during the walk.
+        let mut tracing = self.pass != 1;
+        let source = if tracing {
+            None
+        } else {
+            self.events
+                .as_mut()
+                .and_then(super::events::Events::source_hint)
+        };
         let mut excluded = 0;
         let mut complete = true;
         while let Some(dir) = pending.pop_front().or_else(|| generated.pop_front()) {
@@ -357,21 +392,17 @@ impl<'a> Tree<'a> {
             paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
             // Prioritize only a real directory entry. Never open a supplied
             // string, follow a link or bypass the normal admission checks.
-            let first = self.first.filter(|p| self.pass == 1 && p.starts_with(&dir));
+            let first = self
+                .first
+                .or(source.as_deref())
+                .filter(|p| self.pass == 1 && p.starts_with(&dir));
             if let Some(i) =
                 first.and_then(|p| paths.iter().position(|(name, _)| p.starts_with(name)))
             {
                 paths[..=i].rotate_right(1);
             }
             for (path, entry) in paths {
-                if let Some(rx) = self.hints {
-                    if Instant::now() >= next_edit {
-                        if let Ok(first) = rx.try_recv() {
-                            self.accept(first, rx)?;
-                        }
-                        next_edit = Instant::now() + YIELD_TO_EDITS;
-                    }
-                }
+                self.service(&mut next_edit, tracing)?;
                 if self.feed.stopping() {
                     return Ok(());
                 }
@@ -398,9 +429,17 @@ impl<'a> Tree<'a> {
                     }
                 }
                 self.sample(&path, &meta, visit)?;
+                if !tracing && source.as_ref() == Some(&path) {
+                    self.poll_events()?;
+                    tracing = true;
+                }
                 if first == Some(path.as_path()) {
                     self.feed.flush();
                 }
+            }
+            if !tracing {
+                self.poll_events()?;
+                tracing = true;
             }
         }
         self.feed.excluded.store(excluded, Ordering::Relaxed);
@@ -568,6 +607,9 @@ fn observe(
     let mut tree = Tree::new(root, feed, !once || compiler.is_some());
     tree.arrivals = arrivals;
     tree.first = first;
+    if !once {
+        tree.events = events.take();
+    }
     let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let watcher = if once {
@@ -589,6 +631,9 @@ fn observe(
         .directory(".")
         .map_err(|e| e.to_string())?;
     tree.scan(false)?;
+    if let Some(mut log) = events {
+        log.poll(feed, true)?;
+    }
     feed.flush();
     feed.status(if once {
         "indexed"
@@ -603,9 +648,7 @@ fn observe(
         if feed.stopping() {
             break;
         }
-        if let Some(events) = &mut events {
-            events.poll(feed, once)?;
-        }
+        tree.poll_events()?;
         if due.is_some_and(|t| Instant::now() >= t) {
             if let Some(sender) = &compiler {
                 if let Err(TrySendError::Disconnected(_)) = sender.try_send(()) {
@@ -634,6 +677,35 @@ fn observe(
     }
     drop(tx);
     Ok(())
+}
+
+#[test]
+fn the_recorder_binds_after_its_file_and_before_the_rest_of_the_scan() {
+    let dir = std::env::temp_dir().join(format!("halo opening {:016x}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.canonicalize().unwrap();
+    fs::write(root.join("a.py"), b"same name order").unwrap();
+    fs::write(root.join("z.py"), b"abc").unwrap();
+    let log = root.with_extension("trace");
+    fs::write(&log, concat!(
+        "CPY1\t3.11.9\tz.py\tba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n",
+        "1\t1\t2\tLOAD_FAST\t7c00\tf\tin\tx\t1\nend\t1\tok\n",
+    )).unwrap();
+    let (feed, mut index) = Feed::pair(halo_core::Limits::default()).unwrap();
+    let mut tree = Tree::new(&root, &feed, true);
+    tree.events = Some(super::events::Events::open(&log).unwrap());
+    tree.scan(false).unwrap();
+    feed.flush();
+    index.advance(usize::MAX);
+    let p = index.pool();
+    let q = halo_core::Query::parse("type=execution source=z.py:1").unwrap();
+    let op = p.select(&q).next().unwrap().number();
+    assert!(p.head("z.py").unwrap().number() < op);
+    assert!(op < p.head("a.py").unwrap().number());
+    assert_eq!(p.count(&halo_core::Query::parse("kind=gap").unwrap()), 0);
+    drop(tree);
+    fs::remove_file(log).unwrap();
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

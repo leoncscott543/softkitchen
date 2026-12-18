@@ -96,7 +96,7 @@ When a conversation changes our understanding, add a short dated entry to the jo
 
 ### Deliver work together
 
-When the chef has asked us to ship, carry the change all the way through [delivery](CONTRIBUTING.md). Check the [feature list](FEATURES.md), issue, open PRs and worktrees first. Reserve one issue with `python -B scripts/kitchen.py start` and work in its own directory. Agree on file ownership with anyone already cooking. Leave their checkout, commits and private files alone.
+For authorized feature work in the upstream project, carry the change all the way through [delivery](CONTRIBUTING.md) by default. Respect a narrower request, including local work or review only. Check the [feature list](FEATURES.md), issue, open PRs and worktrees first. Reserve one issue with `python -B scripts/kitchen.py start` and work in its own directory. Agree on file ownership with anyone already cooking. Leave their checkout, commits and private files alone.
 
 Inspect what will be public. Use `save` with named paths to commit and push each useful step. Show how to try the change, including a failure case. Use `ship --proof` to open the PR and follow it through checks, merge and any release. Repair failures on the feature branch. Respect a request to pause, use a draft for an open decision and keep private work local. Never bypass the branch rules.
 

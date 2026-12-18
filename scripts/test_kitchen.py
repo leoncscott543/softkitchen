@@ -132,7 +132,31 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             kitchen.follow(12, "another")
         self.api.side_effect = [merged, outcomes("success")]
-        kitchen.follow(12, "head")
+        with patch.object(kitchen, "delivery") as verify:
+            kitchen.follow(12, "head")
+            verify.assert_called_once_with(5, "landed")
+
+    def test_green_workflow_cannot_hide_a_missing_public_download(self):
+        jobs = [{"name": name, "conclusion": "skipped"} for name in
+                ("Attest the tested binary", "Publish Halo", "Verify the public download")]
+        self.api.return_value = {"jobs": jobs + [{"name": "Kitchen CI", "conclusion": "success"}]}
+        old = '[package]\nversion="0.1.0"'
+        new = '[package]\nversion="0.1.1"'
+        with patch.object(kitchen, "run"), patch.object(kitchen, "git") as git_read:
+            git_read.side_effect = [old, old, "scripts/release.py"]
+            kitchen.delivery(5, "docs")
+            for inputs in ([old, old, ""], [new, old, "scripts/release.py"]):
+                git_read.side_effect = inputs
+                with self.assertRaises(ValueError):
+                    kitchen.delivery(5, "release")
+            for job in jobs:
+                job["conclusion"] = "success"
+            git_read.side_effect = [new, old, "scripts/release.py"]
+            kitchen.delivery(5, "release")
+            jobs[-1]["conclusion"] = "skipped"
+            git_read.side_effect = [new, old, "scripts/release.py"]
+            with self.assertRaises(ValueError):
+                kitchen.delivery(5, "partial")
 
 
 if __name__ == "__main__":

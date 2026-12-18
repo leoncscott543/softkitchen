@@ -142,7 +142,8 @@ def save(message, files):
 
 def push(branch):
     # A file deleted in a later commit would still be public in the branch history.
-    paths = git("log", "--format=", "--name-only", "-z", "--no-renames", "origin/main..HEAD")
+    paths = git("log", "--format=", "--name-only", "-z", "--no-renames",
+                "--diff-merges=first-parent", "origin/main..HEAD")
     for path in filter(None, paths.split("\0")):
         if private(path):
             raise ValueError(f"Private or generated path in branch history: {path}")
@@ -240,6 +241,26 @@ def ship(args):
         follow(pr["number"], head)
 
 
+def delivery(run_id, sha):
+    # A workflow can be green with skipped jobs. Check the version at the
+    # merge itself, even if a second feature has since landed on main.
+    run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
+    current = version.version(git("show", f"{sha}:Cargo.toml"))
+    previous = version.version(git("show", f"{sha}^:Cargo.toml"))
+    first = not git("ls-tree", "--name-only", f"{sha}^", "--", "scripts/release.py")
+    expected = "success" if first or current > previous else "skipped"
+    jobs = api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    results = {job["name"]: job["conclusion"] for job in jobs}
+    if results.get("Kitchen CI") != "success":
+        raise ValueError("Missing Kitchen CI result for the merge.")
+    for name in ("Attest the tested binary", "Publish Halo", "Verify the public download"):
+        if results.get(name) != expected:
+            raise ValueError(f"{name} expected {expected}, got {results.get(name)}.")
+    print("Verified main", sha)
+    if expected == "success":
+        print(f"Verified download https://github.com/{REPO}/releases/tag/v{version.number(current)}")
+
+
 def follow(number, expected=None, timeout=5400):
     deadline = time.monotonic() + timeout
     previous = None
@@ -266,7 +287,7 @@ def follow(number, expected=None, timeout=5400):
                 if latest["conclusion"] != "success":
                     raise ValueError(f"Inspect the failed or cancelled run at {latest['html_url']}")
                 if pr["merged"]:
-                    print("Verified main", sha)
+                    delivery(latest["id"], sha)
                     return
         time.sleep(20)
     raise ValueError(f"Still waiting. Resume with python scripts/kitchen.py follow {number}")

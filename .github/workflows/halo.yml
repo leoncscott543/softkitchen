@@ -279,6 +279,20 @@ jobs:
         run: scripts\test-msvc.cmd publish\Halo.exe
       - if: matrix.runner != 'windows-2025'
         run: python -B halo/test_cli.py publish/Halo.exe -v
+      - name: Check that the portable launcher started native Arm64 Halo
+        if: matrix.runner == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          .\publish\Halo.exe --once hello-world --exec python -c @'
+          import ctypes as c, os
+          kernel = c.WinDLL('kernel32', use_last_error=True)
+          kernel.OpenProcess.restype = c.c_void_p
+          parent = c.c_void_p(kernel.OpenProcess(0x1000, False, os.getppid()))
+          process, native = c.c_ushort(), c.c_ushort()
+          if not kernel.IsWow64Process2(parent, c.byref(process), c.byref(native)):
+              raise c.WinError(c.get_last_error())
+          assert (process.value, native.value) == (0, 0xaa64), (process.value, native.value)
+          '@
 
   required:
     name: Kitchen CI

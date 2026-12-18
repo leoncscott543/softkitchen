@@ -23,9 +23,9 @@
 
 static const char *platform(void) {
     if (IsWindows()) {
-        const char *machine = getenv("PROCESSOR_ARCHITEW6432");
-        if (!machine) machine = getenv("PROCESSOR_ARCHITECTURE");
-        if (machine && !strcasecmp(machine, "ARM64")) {
+        // An emulated x64 launcher sees AMD64 in its environment on Windows Arm.
+        uint16_t process, native;
+        if (IsWow64Process2(GetCurrentProcess(), &process, &native) && native == 0xaa64) {
             return access(BIN "aarch64-pc-windows-msvc.exe", F_OK) == 0
                 ? BIN "aarch64-pc-windows-msvc.exe" : BIN "aarch64-pc-windows-gnullvm.exe";
         }

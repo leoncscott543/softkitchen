@@ -1,6 +1,8 @@
 """Drive release and retry paths against an in-memory GitHub, never a real repository."""
 
+import contextlib
 import hashlib
+import io
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ COMMIT = "b" * 40
 
 class ReleaseTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dist = Path(tmp.name)

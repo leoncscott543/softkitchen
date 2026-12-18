@@ -94,7 +94,7 @@ def publish(tag, commit, directory):
         raise ValueError(f"Tag {tag} is already in use")
     if release is None:
         notes = (f"{marker}\nDownload **Halo.exe** below. Open it on Windows or run "
-                 f"`sh ./Halo.exe` on Linux or macOS. "
+                 f"`chmod u+x ./Halo.exe && sh ./Halo.exe` on Linux or macOS. "
                  f"[Read the guide](https://github.com/{REPO}/blob/{commit}/halo/RELEASE.md).\n\n"
                  f"SHA-256 · `{sha}`\n\n"
                  f"[Source](https://github.com/{REPO}/commit/{commit}) · "

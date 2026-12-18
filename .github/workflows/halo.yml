@@ -429,6 +429,7 @@ jobs:
             --source-ref refs/heads/main --deny-self-hosted-runners \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/halo.yml"
           unset GH_TOKEN
+          chmod u+x Halo.exe
           test "$(sh ./Halo.exe --version)" = "halo ${TAG#v}"
           test "$(sh ./Halo.exe --once ../hello-world)" = "Hello World ! 1+ 1 = 2"
           echo "Verified [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG) · $DIGEST" >> "$GITHUB_STEP_SUMMARY"

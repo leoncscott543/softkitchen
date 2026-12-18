@@ -4393,7 +4393,7 @@ dependencies = [
 
 [[package]]
 name = "softkitchen-halo"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "crossterm",
  "futures-util",

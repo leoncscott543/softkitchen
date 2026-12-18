@@ -75,3 +75,13 @@ I want the agent who changes Halo to try the file I'll actually open. [Give the 
 I'd like to be able to say “show me how you checked that” and try it myself. We're borrowing [a skills library](third_party/README.md) while we figure out what belongs in Kitchen. One useful idea is to keep the steps for trying each feature right beside the code.
 
 Try [the watch check](.agents/skills/verify-halo/features/watch.md). Break a program while it's running. How do you know the one you can still hear is the one you started? Even a process ID can come around a second time.
+
+## 2026-12-18 · Dinner for ten
+
+What if we could keep a finger on one bit while the whole project changed around it?
+
+We opened a directory, compiled [dinner for two](halo/fixtures/dinner/main.c) and pinned the instruction that passed the number to `printf`. We broke the build. When we fixed it for ten, the old instruction was still there. In this [recording](halo/media/halo-core.gif), the two instructions differ in bit 3 of their second byte. The program never had to run.
+
+That changed where we want to start. [Start with the directory](halo/CORE.md), even when it's empty. Give the next observation a place in [one indexed pool](halo/ARCHITECTURE.md#5-design-memory-around-the-work). Let someone stop the view while the work continues. When another tool drops an object into the directory, keep the bytes and leave the question of [who made them](halo/ARCHITECTURE.md#3-preserve-transformations-while-they-happen) open.
+
+We put [Rams's questions](AGENTS.md#before-every-task) at the start of every agent's work. One thing we could take away was the second index for a file small enough to fit in one block. A late read taught us to ask two different questions. Did we ever miss anything? What’s still missing now? [Measure what the machine actually touches](halo/MEASUREMENTS.md), including what it takes to draw the frame.

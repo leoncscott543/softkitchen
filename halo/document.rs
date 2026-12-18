@@ -149,7 +149,7 @@ fn safe(name: &str) -> bool {
         })
 }
 
-fn private(name: &str) -> bool {
+pub(crate) fn private(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.split('/').any(|part| {
         matches!(

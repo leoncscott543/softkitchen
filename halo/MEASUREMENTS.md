@@ -1,0 +1,121 @@
+# What does Halo cost?
+
+[Core](CORE.md) · [Memory design](ARCHITECTURE.md#5-design-memory-around-the-work) · [CPU benchmark](core/bench.rs) · [Whole projects](../tests/core_cli.rs) · [Column lab](lab/README.md)
+
+These are local release builds from 2026-12-18. Windows x86-64 used Rust 1.98 and Clang 22. Linux x86-64 under WSL used Rust 1.99 and Clang 18 on the same machine. Clocks, cache pressure, toolchains and filesystems matter. Treat the numbers as a reproducible starting point. There is no hard deadline guarantee.
+
+## From a directory to a bit
+
+The [large build](media/halo-stream.gif) starts with 4,096 generated C functions, a header and a caller. The test asks for a named field, counts 17 IR modules, 17 objects and one linked image, and checks the instruction index. On Linux it follows a source coordinate in the last unit. The timer starts before launching Core and stops when the pipe delivers build completion. File generation precedes the timer.
+
+| One run | Windows | Linux |
+| --- | ---: | ---: |
+| Open, inspect, link and publish | 2.956 s | 1.710 s |
+| Published records | 218,196 | 238,860 |
+| Static instruction rows | 65,548 | 73,744 |
+| Unique payload bytes | 8,031,489 | 7,247,184 |
+| Allocated column bytes | 6,793,216 | 7,428,096 |
+| Posting payload bytes | 2,562,310 | 2,745,728 |
+| Address index payload bytes | 360,832 | 393,616 |
+| Reported gaps / lost hints | 0 / 0 | 0 / 0 |
+
+Instruction rows include object code and the linked view. A linear decode can encounter data or padding. Neither host executed this product. Differences between the targets are expected. The GIF samples the terminal and changes the pauses for readability.
+
+A separate test starts with an empty folder. It writes 10,000 files, each 64 bytes, cycling through 16 patterns. It checks consecutive pipe IDs through the last distinct file, queries current file heads and inspects the last file's first byte. Both hosts received all 10,000 names and retained **1,024 distinct bytes** of the 640,000 submitted file bytes.
+
+| Same burst | Windows | Linux |
+| --- | ---: | ---: |
+| Write all files while observed | 3,548.13 ms | 740.58 ms |
+| Start of writing through receipt of all files | 3,684.44 ms | 744.91 ms |
+| Read retries / reported gaps / lost hints | 0 / 0 / 0 | 41 / 2 / 0 |
+| Unresolved paths at the end | 0 | 0 |
+
+The two intervals overlap. The Linux run kept two gaps in history while the current file index recovered both paths. This checks convergence and stream delivery. Rapid edits can coalesce, transient reads can still fail, and the watcher cannot prove that it saw every intermediate state.
+
+## What fits in a nanosecond budget?
+
+The [pool benchmark](core/bench.rs) runs in one thread on Windows. It uses 1,048,576 values in a single series, then 100,000 synthetic two-byte instructions in a fresh pool. Each column below gives the median of five runs. A window times several operations together and divides by the number of operations. The percentiles describe **window averages**. A single operation can take longer.
+
+| Work | Window | Mean ns | p50 ns | p99 ns |
+| --- | ---: | ---: | ---: | ---: |
+| Generate a value | 256 | 0.92 | 0.78 | 1.17 |
+| Generate and push to reserved u64 vector | 256 | 2.01 | 1.56 | 10.55 |
+| Generate, stamp, index and publish | 256 | 61.73 | 60.55 | 167.19 |
+| Publish prepared batch, per value | 1,024 | 11.04 | 10.16 | 20.70 |
+| Read one of 256 nearby values | 256 | 9.19 | 8.59 | 14.84 |
+| Read scattered values across the series | 256 | 116.97 | 114.84 | 179.69 |
+| Count by indexed kind | 256 | 12.92 | 12.50 | 14.45 |
+| Select 32 newest sample IDs | 64 | 36.31 | 35.94 | 40.62 |
+| Publish an instruction and its link | 128 | 410.96 | 349.22 | 948.44 |
+| Find instruction by its second byte's address | 128 | 70.38 | 63.28 | 167.19 |
+| Get address from instruction ID | 128 | 5.11 | 4.69 | 8.59 |
+| Select 32 instructions by mnemonic and ISA | 32 | 512.16 | 506.25 | 759.38 |
+| Select 32 incoming links | 128 | 21.66 | 21.09 | 24.22 |
+
+A full sum of the low-word column took 153.3 µs at p50 over 50 scans per run. Batching shares one timestamp across the entire call. Lookup timings exclude parsing, lock contention, printing and I/O. These loops do not measure the slowdown of an instrumented application.
+
+The series declaration and its values occupied 32,537,600 bytes of columns, including the last mostly empty page. Four consecutive ID runs took 32 bytes of posting payload. Interleaving instructions with links changes the picture. The instruction workload used 6,221,824 column bytes, 1,795,866 posting bytes and 475,016 address index bytes. Its 200,000 repeated code bytes occupied 68,928 distinct bytes after block sharing. These counters exclude dictionary storage, index headers, spare vector capacity, allocator overhead and temporary buffers. They cannot predict process memory by themselves.
+
+### One content index
+
+The last two loops in [the benchmark](core/bench.rs) write 65,536 edits across 1,024 names. Each edit hashes 64 bytes and publishes a new head with its revision link. The first loop generates a fresh body every time. The second cycles through 2,048 bodies. We isolated these loops in two Windows release builds, alternated their order over 14 pairs and took the median of each measurement. Windows reported peak working set for each process. That includes the harness.
+
+| Layout | Peak working set | Fresh body p50 / p99 ns | Reused body p50 / p99 ns |
+| --- | ---: | ---: | ---: |
+| Separate whole and block indexes | 46.75 MiB | 1,061 / 8,662 | 647 / 2,518 |
+| One index, inline first block handle, digest check before comparing an older revision | 40.04 MiB | 818 / 8,456 | 537 / 2,624 |
+
+The median and working set improved. Reused bodies took about 4% longer at p99 in this comparison. Both variants compare the actual bytes before sharing. The [tests](core/tests.rs) check pointer equality when a complete file also occurs as a block, in both arrival orders. They also check that exhausting the byte budget midway through a body publishes none of it.
+
+### Drawing the terminal
+
+A separate [frame test](inspect/screen/tests.rs) times layout and full color output to memory for 2,000 individual 113 × 26 frames. Windows took 29,500 ns at p50 and 75,900 ns at p99. Linux took 20,466 ns and 47,599 ns. A terminal emulator, its output channel and the display add time. The interactive view samples at about 30 Hz and updates changed rows. Use the plain pipe for an ordered stream.
+
+## Page size
+
+We rebuilt the same benchmark with only [`ROWS`](core/columns.rs) changed. The sweep used five runs of each size on Windows, varying run order. Each cell is the median of the corresponding percentile across runs. These runs preceded the table above, so compare sizes within this table.
+
+| Rows | Scattered read p50 ns | Full scan p50 µs | Publish 1,024 values p99 ns/value | Select 32 instructions p99 ns/query |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 55.08 | 225.4 | 64.16 | 503.12 |
+| 256 | 58.59 | 176.9 | 52.34 | 484.38 |
+| 512 | 59.77 | 118.7 | 28.91 | 481.25 |
+| **1,024** | **61.33** | **109.5** | **23.83** | **421.88** |
+| 2,048 | 61.72 | 107.4 | 38.96 | 484.38 |
+| 4,096 | 59.77 | 106.5 | 52.34 | 621.88 |
+
+At 1,024 rows the scans were close to the fastest and the two p99 measurements were lowest. Three one-byte tags, five four-byte words and one eight-byte timestamp take 31 KiB per full page. Each column starts on a 64-byte boundary with no inter-column padding here. Contiguous loops give the compiler room to vectorize. No hand-written SIMD or universal optimum is assumed.
+
+## What should leave the live pool?
+
+The [optional lab](lab/README.md) used generated values on Linux. It dropped the pool before reading its sealed pages. The raw pages stay alive through leases. The checks compare input addresses and decoded values.
+
+| Operation | One local run |
+| --- | --- |
+| Build 256 Arrow batches over 262,143 values and check pointers | 86.27 µs |
+| Direct filtered sum / cold DataFusion SQL plan and collection | 95.21 µs / 3.319 ms, both 7,125,312 |
+| Vortex on repeated runs | 1,044,480 to 97,920 buffer bytes, 2.704 ms encode, 182.46 µs decode |
+| Vortex on full-width xorshift32 | 1,044,480 to 1,044,480 buffer bytes, 2.935 ms encode, 20.86 µs decode |
+| Copy one 4 KiB column into Zenoh shared memory | 536 ns |
+| Publish, verify in a second process and acknowledge, 101 round trips | 353,275 ns p50, 649,242 ns p99 |
+
+The Arrow and Vortex inputs borrowed the original column storage. SQL can allocate. Compression creates new buffers and the counts above exclude metadata. The mixed first page was skipped for compression. Zenoh reused the copied buffer, and the receiver checked for shared memory on every delivery. Connection setup is outside the timer. These results favor direct indexing for live inspection and testing a representation against its actual data before paying to encode or send it.
+
+## Repeat the checks
+
+From the repository root, with a Rust toolchain, Python, Clang and a linker available, run these separately. The ignored integration checks compile disposable C and Rust inputs and create 10,000 small temporary files. Use a local filesystem with enough free space. See the [lab prerequisites](lab/README.md) for the last command.
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+python halo/test_kernel.py
+cargo build --release --locked
+python -B halo/test_cli.py
+cargo bench --locked --bench pool
+cargo test --release --locked --bin halo frame_budget -- --ignored --nocapture
+cargo test --release --locked --test core_cli -- --include-ignored --nocapture --test-threads=1
+cargo run --release --locked --manifest-path halo/lab/Cargo.toml -- --loopback
+```
+
+For a visual check, [follow one bit](CORE.md#follow-one-bit), hold the screen through a failed edit, then repeat with color disabled and a narrow terminal. The same old ID should still lead to the same bytes.

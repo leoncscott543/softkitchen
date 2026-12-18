@@ -4,6 +4,18 @@ Open Halo. Choose a trusted project folder. Press Enter.
 
 Halo builds and runs the project, then watches for edits. Press Enter or Ctrl+C to stop. Your editor stays the same.
 
+## Inspect any folder
+
+Run `halo --core .` in a directory, even an empty one. Halo watches regular files and indexes their versions in memory. You can keep using your own builder. New native objects can appear as sections, symbols and x86 instructions. Inspection leaves the working directory and saved history alone. Closing the session releases its data.
+
+Press Space to hold or resume. Use arrows to move, Enter to inspect a row or follow a connection, left and right to step through bytes, and Esc to go back. Press `/`, type `kind=file head` or `op=mov`, then press Enter. Press `p` to pin an instruction and compare the next one. Press `?` for help or `q` to close. Set `NO_COLOR` for a monochrome view.
+
+Use `halo --core --once .` for one listing or `halo --core --plain .` for a stream. Send `count kind=file head`, `show main.c`, `pause`, `live` or `q` on standard input. Redirect output outside the folder being watched.
+
+For a trusted C or standalone Rust example, try `halo --core --build --query "kind=instruction" hello-world`. This compiles a temporary copy without launching the product. The compiler and linker run with your permissions. Source associations depend on debug information. Instruction bytes describe the recorded artifacts. Actual execution is outside the scope of Core.
+
+Treat the terminal and any captures as private. This mode includes generated files, skips common private names and links, and cannot detect every secret. It caps a worktree file at 64 MiB, unique payloads at 512 MiB and a session at eight million rows. Inspect `kind=gap` for missing observations and `kind=gap head` for paths that remain unresolved. A scan and filesystem notifications can miss intermediate edits.
+
 ## One project, one file
 
 The first time a detected program starts in watch mode, Halo creates a file named after its folder, such as `hello-world.halo`. Keep working in the same folder. When you save, Halo records the files it saw and whether the new program launched. A failed build leaves the previous process running and the broken draft available for inspection.

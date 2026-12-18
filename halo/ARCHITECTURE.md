@@ -8,13 +8,15 @@
 
 **Implemented today.** The [first kernel](KERNEL.md) builds and runs a single C file. The [terminal supervisor](RELEASE.md) watches the project, runs its toolchain and starts a fresh process after a successful build or syntax check. A failed check leaves a running process alone. An explicit `--exec` command skips that check. The [terminal tests](test_cli.py) cover this boundary.
 
+[Halo Core](CORE.md) opens a directory as a live, in-memory data set. The terminal, watcher and optional compiler adapter share one pool. A person can bring their own builder or start from an empty folder. `--core` neither launches the product nor writes project history. The optional `--build` inspection compiles a temporary copy. Core and the ordinary supervisor have separate lifetimes.
+
 ### The project document
 
 The executable supplies the engine. A [`.halo` document](document.rs) carries the project's identity and editable history between sessions. On the first successful launch in automatic watch mode, Halo creates a local [redb store](store.rs) with a random 128-bit project ID. One transaction adds a revision, its relative path index and any new SHA-256-addressed file bodies. Unchanged files share storage. Consecutive identical snapshots with the same outcome reuse a revision. A later failed check can preserve the draft and leave the previous process running.
 
 Each revision records a wall-clock timestamp and whether the launch succeeded. This is evidence of what the supervisor saw. The file snapshot precedes compilation, and a process can fail after it starts. The document cannot yet prove which bytes the compiler consumed, restore process memory or certify a viable version.
 
-When the source is present, the working files take precedence. Open a document in an empty folder to recreate its latest snapshot. Use `--restore` with a new directory and a revision number to recover an earlier draft without running it. The persistent daemon, richer provenance, viability checks, rollback after activation and live queries below remain proposals.
+When the source is present, the working files take precedence. Open a document in an empty folder to recreate its latest snapshot. Use `--restore` with a new directory and a revision number to recover an earlier draft without running it. Core can query a live session. Persistent queries across sessions, viability checks, rollback after activation and the persistent daemon remain proposals.
 
 ## The law of continuity
 
@@ -137,6 +139,10 @@ Two builds can share a source location and an image-relative address. If the lin
 
 ### 3. Preserve transformations while they happen
 
+The first [inspection adapter](inspect/capture/mod.rs) takes leases on a single prefix of the worktree. A compiler can finish reading those bytes while the next edit arrives. For C, the emitted IR feeds the object step and the objects feed the linker. Rust emits sibling artifacts in one invocation. A dependency declaration supports a different claim from a recorded compiler argument. Neither proves that all external inputs were captured.
+
+For an independent builder, we see new file bytes. [Native arrivals](inspect/capture/native.rs) can acquire section, symbol and instruction views. We do not infer a producing command from their location or a matching source filename. Correspondence with a source line requires stronger evidence. The first adapter uses LLVM metadata and linked DWARF against its own staged files. Static decoding says nothing about which path ran.
+
 A compiler can inline a call, split a function, merge equivalent operations, or eliminate a value. Store many-to-many relationships. A transformation may consume several inputs, produce several outputs, or record that it removed an operation entirely.
 
 ```text
@@ -178,6 +184,16 @@ A trace can show what a person did. An agent can suggest why. When a person choo
 
 ### 5. Design memory around the work
 
+**Cache locality comes first in every low-level decision in Halo.** Start with the question someone is asking and trace the bytes needed to answer it. Put frequently used fields together, keep unrelated bytes out of that path and preserve the same identities across storage layouts. This applies to receiving an edit, building indexes, following a connection, analyzing a column, drawing a frame and handing data to another process.
+
+The [first data wrapper](core/lib.rs) grows with the project. The mutable part includes the current state of every path and the indexes into history. Each published observation has a stable session ID. The underlying bytes can serve many revisions, slices and interpretations. The [same index](core/bytes.rs) resolves a whole file and a block inside another file, even when they arrive in the opposite order. One counter tracks all recorded gaps and another tracks paths whose latest observation is still missing. A reader can keep a position in the stream without stopping capture. This is one process with shared Rust storage. The first implementation indexes build evidence and static instructions. Execution remains a separate question.
+
+The first array of structures of arrays uses 1,024-row [pages](core/columns.rs) with 64-byte column alignment. The [page sweep](MEASUREMENTS.md#page-size) found different winners for scattered reads, scans and publishing a batch. We chose 31 KiB pages to balance the three. A small inline run and a Roaring tail adapt to the density of an index. A [64-bit mask](core/code.rs) marks instruction starts in a local window. Indexes can change representation without changing a published ID.
+
+The writer owns the unfinished tail. Full pages and byte ranges are immutable leases. Terminal output and compiler I/O happen after releasing the lock. A held frame fixes a publication boundary while the header keeps showing the current state. The pipe advances a cursor and can fall behind. Total rows and unique payloads have explicit limits. Eviction, persistent history in this pool and general interprocess sharing remain open.
+
+The [column lab](lab/README.md) tests Arrow and DataFusion on leased pages, Vortex on immutable columns and Zenoh with a local peer. Only generated samples cross that boundary. It is a separate executable so a directory can open without any of these services. A peer must never be necessary to read a local ID.
+
 Start with an in-memory, heterogeneous store. Use compact records where a producer appends one event at a time and typed column buffers where readers process many events together. Keep different schemas for calls, mappings, source spans, and relationships.
 
 The low-latency design borrows a constraint from high-frequency trading. Keep allocation, symbol resolution, graph traversal, and disk I/O off the critical path. A probe should write a small record with preassigned IDs and return. *Real time* here means measured, bounded work at the probe and visible lag everywhere downstream. We have no hard deadline guarantee.
@@ -204,7 +220,7 @@ An index should take a person straight to a single observation. An agent compari
 
 Consider one instruction executed a million times. Preserve a million distinct observations if the capture contract calls for them. Store the evidence linking that code range to its source once per applicable build. Let the observations refer to it through the correct mapping and generation. Reusing an address after an unload must never connect a new event to the previous occupant.
 
-**First experiment.** Start with uncompressed chunks of typed columns and 64-byte-aligned buffer starts. Measure padding separately. A logical ID must survive moving or re-encoding its data. Compare direct IDs with compact indexes local to a chunk, including the cost of the lookup table. Then try [Vortex encodings](https://docs.vortex.dev/concepts/arrays) on the same data. Count any copying and decoding required to serve the same queries. Chunk size, allocator, compression policy and the choice of an internal array library remain open.
+**First experiment.** The [measurements](MEASUREMENTS.md) separate generation, buffering, indexed publication, lookup, frame construction and delivery. Uncompressed aligned columns keep the live path simple. On the same sealed column layout, [Vortex](https://docs.vortex.dev/concepts/arrays) reduced repeated runs to about a tenth of the input bytes but gained nothing on full-width generated words. Keep compression off the writer's path. A logical ID must survive moving or re-encoding its data. A retention policy, the cost of serving an indexed lookup after compression, and the effect of observation on a running product remain open.
 
 ### 6. Let the twin diverge explicitly
 

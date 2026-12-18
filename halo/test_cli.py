@@ -54,6 +54,24 @@ class TerminalTest(unittest.TestCase):
         self.assertEqual(case.returncode, 0, case.stderr)
         self.assertEqual(case.stdout, "Hello World ! 1+ 1 = 2\n")
 
+    def test_core_inspects_source_without_running_it(self):
+        marker = self.root / "ran"
+        source = self.project / "main.py"
+        source.write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n", encoding="utf-8")
+        private = self.project / ".env.local"
+        private.write_bytes(b"HALO_EXCLUDED_TEST_VALUE")
+        args = ("--core", "--once", self.project)
+        observed = self.run_cli(*args, "--query", "kind=file head", encoding="utf-8")
+        self.assertEqual(observed.returncode, 0, observed.stderr)
+        self.assertIn("main.py", observed.stdout)
+        self.assertIn("1 excluded", observed.stdout)
+        self.assertNotIn(".env.local", observed.stdout)
+        self.assertNotIn("HALO_EXCLUDED_TEST_VALUE", observed.stdout + observed.stderr)
+        refused = self.run_cli(*args, "--exec", sys.executable, source, encoding="utf-8")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertFalse(marker.exists())
+        self.assertEqual(set(self.project.iterdir()), {source, private})
+
     def test_readme_prints_or_creates_without_overwriting(self):
         manual = self.run_cli("--readme", encoding="utf-8")
         self.assertEqual(manual.returncode, 0, manual.stderr)

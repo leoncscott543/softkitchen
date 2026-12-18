@@ -8,6 +8,8 @@ Yes, for one C file and one run at a time. The Rust executable owns that lifecyc
 
 For a continuous session, use the [portable Halo CLI](RELEASE.md). This walkthrough keeps the original one-file experiment reproducible.
 
+To inspect a new build while it happens, open [Halo Core](CORE.md#follow-one-bit). It keeps compiler outputs, source coordinates and instruction bytes together in memory. That inspection stops before launch.
+
 ## Run it
 
 Start at the repository root. On x64 Windows use PowerShell 7, Rust with the MSVC toolchain, Clang, and the Visual Studio C++ build tools with a Windows SDK. The wrapper checks `C:\Program Files\LLVM\bin\clang.exe` first, then tries `clang` on `PATH`. There are no Rust package dependencies.

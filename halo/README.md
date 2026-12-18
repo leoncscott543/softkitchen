@@ -2,7 +2,7 @@
 
 *A real-time source, data, and runtime singularity of software.*
 
-[Why Kitchen](../KITCHEN.md) · [Use the terminal](RELEASE.md) · [Run the first kernel](KERNEL.md#run-it) · [Read the design](ARCHITECTURE.md)
+[Why Kitchen](../KITCHEN.md) · [Use the terminal](RELEASE.md) · [Run the first kernel](KERNEL.md#run-it) · [Read the design](ARCHITECTURE.md) · [Open Halo Core](CORE.md)
 
 It still blows my mind that we figured out how to have a casual conversation with ones and zeroes.
 
@@ -21,6 +21,10 @@ For me, a lot of the joy is in dreaming up experiences for each other. Sometimes
 The picture in my head is a wormhole. Fold the stack until two places that used to be a dozen translations apart are neighbors. Touch a number on the screen and reach the compiler decision that helped put it there. Unfold the connection and you can inspect the journey in between.
 
 Take the [first kernel](KERNEL.md). The C source says `1 + 1`. The console shows `2`. In a separate inspection build, the compiler already hands `printf` the constant `2`. A runtime trace alone could leave us looking for an addition that never needed to execute.
+
+**Try it while you work.** Open any directory with `halo --core .`. [Hold the stream through a 4,096-function build](CORE.md#hold-the-stream) or follow [six lines of C down to a single bit](CORE.md#follow-one-bit) with `halo --core --build --query "kind=instruction" halo/fixtures/dinner`. Pin a row, change a value, break the build and fix it. The earlier instruction stays within reach.
+
+![A recorded Halo Core session following a C edit through a compiler error to a one-bit difference in the linked image](media/halo-core.gif)
 
 That gives the metaphor a practical test. Start with a recorded result and reach the exact build input behind it. From that input, find the affected observations again. Both directions must agree on which build and run we mean. Remove the supporting record and the shortcut must expose the gap, even if an agent can guess the answer.
 

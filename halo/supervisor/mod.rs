@@ -1,11 +1,12 @@
 //! A project can run once or keep a product alive across edits.
 mod adapters;
 mod build;
-mod process;
+pub(crate) mod process;
 mod watch;
 
 use crate::document::Document;
-use build::{Candidate, Product, Stage};
+pub(crate) use build::Stage;
+use build::{Candidate, Product};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;

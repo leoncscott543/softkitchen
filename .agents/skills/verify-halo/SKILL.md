@@ -1,6 +1,6 @@
 ---
 name: verify-halo
-description: Drive a trusted Halo terminal build or release download on a disposable project. Check startup, watch and recovery, source history and restore, then retain a local record of the executable and cases that passed.
+description: Drive a trusted Halo terminal build or release on disposable projects. Check Core inspection, startup, watch and recovery, source history and restore. Retain a local record of the executable and cases that passed.
 ---
 
 Read [the Kitchen instructions](../../../AGENTS.md) and latest [journal entry](../../../JOURNAL.md). Use a clean worktree for the version you are checking. Try only trusted projects and binaries.
@@ -22,7 +22,7 @@ python -B .agents/skills/verify-halo/scripts/prove.py watch
 python -B .agents/skills/verify-halo/scripts/prove.py all
 ```
 
-The [feature map](features/README.md) covers launch, watch and history. The helper runs the [terminal harness](../../../halo/test_cli.py) against that binary. It rejects failures, skipped cases and a binary that changed during the check. The full language suite, kernel and release checks still run separately. Use `python -B scripts/kitchen.py check` for the local suite.
+The [feature map](features/README.md) covers Core, launch, watch and history. The helper runs the [terminal harness](../../../halo/test_cli.py) against that binary. It rejects failures, skipped cases and a binary that changed during the check. The full language suite, kernel and release checks still run separately. Use `python -B scripts/kitchen.py check` for the local suite.
 
 ## Evidence and cleanup
 

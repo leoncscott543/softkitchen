@@ -200,6 +200,32 @@ class WorktreeTest(unittest.TestCase):
             kitchen.push("feature/7")
         self.assertFalse(git("ls-remote", "origin", "refs/heads/feature/7"))
 
+    def test_attachments_stay_local_even_if_a_later_commit_removes_them(self):
+        git("switch", "-c", "feature/7")
+        attachment = Path("nested/.CoDeX-AtTaChMeNtS/note.md")
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(b"synthetic")
+        with self.assertRaisesRegex(ValueError, "Refused"):
+            kitchen.save("Refuse a local attachment", ["guide.md", str(attachment)])
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertFalse(kitchen.private(".codex-attachments-guide.md"))
+        git("add", "-f", "--", str(attachment))
+        git("commit", "-m", "accidental attachment")
+        git("rm", "--", str(attachment))
+        git("commit", "-m", "delete attachment")
+        with self.assertRaisesRegex(ValueError, "branch history"):
+            kitchen.push("feature/7")
+        self.assertFalse(git("ls-remote", "origin", "refs/heads/feature/7"))
+
+    def test_private_inputs_are_checked_at_every_directory_depth(self):
+        for part in (".codex-attachments", ".ssh", ".aws", ".gnupg", ".npmrc", ".netrc",
+                     ".pypirc", "credentials", ".env.local", ".halo", "archive.halo", "server.key"):
+            with self.subTest(part=part):
+                self.assertTrue(kitchen.private(f"project/{part}/file"))
+                self.assertTrue(kitchen.private(f"project/{part}"))
+        self.assertFalse(kitchen.private("src/credentials.rs"))
+
 
 class ReviewTest(unittest.TestCase):
     def setUp(self):

@@ -23,6 +23,9 @@ def capture(command, root):
     project = root / "sample"
     project.mkdir()
     (project / ".env").write_bytes(PRIVATE)
+    attachments = project / ".codex-attachments"
+    attachments.mkdir()
+    (attachments / "note.md").write_bytes(PRIVATE)
     source = project / "main.py"
     source.write_bytes(SOURCES[0])
     lines = Queue()

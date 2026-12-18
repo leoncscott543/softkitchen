@@ -11,6 +11,7 @@ pub(super) enum Divider {
     Inspect,
     Source,
     Scroll(Pane),
+    Timeline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub(super) enum Action {
     Find,
     Choose(usize),
     Counter(usize),
+    Seek(Id),
     Layer(history::Layer),
     Open(Id),
     Field(Id, &'static str),
@@ -546,6 +548,7 @@ impl Screen {
                 self.edit = Some(prompt::Prompt::start(String::new(), false, p, self.painted))
             }
             Char('r') => self.play(p),
+            F(7) | F(8) => self.boundary(p, key.code == F(8)),
             Char(',') | F(9) => self.step(p, false),
             Char('.') | F(10) => self.step(p, true),
             Char(' ') if self.held.is_none() && self.page.query.at.is_none() => self.hold(),
@@ -819,6 +822,10 @@ impl Screen {
             Down(MouseButton::Left) => match hit {
                 Some(Action::Key(k)) => return key(self, k),
                 Some(Action::Select(pane, i)) => self.select(p, pane, i),
+                Some(Action::Seek(id)) => {
+                    self.seek(p, id);
+                    self.drag = Some(Divider::Timeline);
+                }
                 Some(Action::Scroll(pane, i)) => {
                     self.select(p, pane, i);
                     self.drag = Some(Divider::Scroll(pane));
@@ -867,6 +874,19 @@ impl Screen {
                 None => {}
             },
             Drag(MouseButton::Left) => match self.drag {
+                Some(Divider::Timeline) => {
+                    if let Some((_, target)) = self
+                        .hits
+                        .iter()
+                        .filter_map(|(r, a)| match *a {
+                            Action::Seek(id) => Some((r.x.abs_diff(x), id)),
+                            _ => None,
+                        })
+                        .min_by_key(|(dist, _)| *dist)
+                    {
+                        self.seek(p, target);
+                    }
+                }
                 Some(Divider::Scroll(pane)) => {
                     let near = self
                         .hits
@@ -894,6 +914,9 @@ impl Screen {
             },
             ScrollUp | ScrollDown => {
                 let down = event.kind == ScrollDown;
+                if matches!(hit, Some(Action::Seek(_))) {
+                    return key(self, KeyCode::Char(if down { '.' } else { ',' }));
+                }
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     return key(self, KeyCode::Char(if down { '-' } else { '+' }));
                 }

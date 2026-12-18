@@ -130,6 +130,7 @@ struct Screen {
     panels: Vec<(Pane, Rect)>,
     motion: motion::Motion,
     next_step: Option<std::time::Instant>,
+    order: playback::RunOrder,
     usage: usage::Usage,
 }
 

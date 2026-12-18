@@ -24,6 +24,8 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ),
     ("Session totals and memory", "u", Action::Key(Char('u'))),
     ("Input or output value", "d", Action::Key(Char('d'))),
+    ("First opcode in this run", "F7", Action::Key(F(7))),
+    ("Last opcode in this run", "F8", Action::Key(F(8))),
     ("Previous reported opcode", ",  F9", Action::Key(Char(','))),
     ("Next reported opcode", ".  F10", Action::Key(Char('.'))),
     (
@@ -67,6 +69,11 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("All records", "", Action::Query("")),
     ("Files", "", Action::Query("kind=file")),
     ("Directories", "", Action::Query("kind=directory")),
+    (
+        "Names observed before a read",
+        "",
+        Action::Query("type=dir-entry"),
+    ),
     ("Removed paths", "", Action::Query("kind=removed")),
     ("Missing evidence", "", Action::Query("kind=gap")),
     ("Builds", "", Action::Query("kind=build")),

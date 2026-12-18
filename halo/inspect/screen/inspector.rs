@@ -341,6 +341,13 @@ impl Screen {
                 offset + 1
             );
             self.button(buf, rest(line, 2), &label, FOCUS, Action::Key(Char(']')));
+            if record.ty == "execution"
+                && field.is_none()
+                && a.height as usize >= y as usize + count + 3
+            {
+                let track = Rect::new(a.x + 2, a.bottom() - 2, a.width.saturating_sub(4), 2);
+                self.timeline(buf, p, track, id);
+            }
         }
         self.panels.last_mut().unwrap().1 = rows;
     }

@@ -242,8 +242,44 @@ fn replay_walks_only_the_selected_runs_edges_and_returns_in_one_step() {
     assert_eq!(s.trail.len(), 1);
     key(&mut s, &p, Esc);
     assert_eq!(s.page.card.id, Some(one));
+    // The bar covers the selected run up to the held boundary, even when
+    // another run has an opcode on this line and a later event has arrived.
+    use input::Action::Seek;
+    let bar = text(&draw(&mut s, &p, 125, 33));
+    assert!(bar.contains("1 / 3") && bar.contains("● this line"));
+    assert!(
+        !s.hits
+            .iter()
+            .any(|&(_, a)| a == Seek(alien) || a == Seek(four))
+    );
+    pointer(
+        &mut s,
+        &p,
+        Seek(three),
+        MouseEventKind::Down(MouseButton::Left),
+    );
+    assert_eq!(s.page.card.id, Some(three));
+    draw(&mut s, &p, 125, 33);
+    pointer(
+        &mut s,
+        &p,
+        Seek(two),
+        MouseEventKind::Drag(MouseButton::Left),
+    );
+    assert_eq!(s.page.card.id, Some(two));
+    draw(&mut s, &p, 125, 33);
+    pointer(&mut s, &p, Seek(two), MouseEventKind::Up(MouseButton::Left));
+    pointer(&mut s, &p, Seek(two), MouseEventKind::ScrollDown);
+    assert_eq!(s.page.card.id, Some(three));
+    key(&mut s, &p, F(7));
+    assert_eq!(s.page.card.id, Some(one));
+    key(&mut s, &p, F(8));
+    assert_eq!(s.page.card.id, Some(three));
+    key(&mut s, &p, Esc);
+    assert_eq!(s.page.card.id, Some(one));
     key(&mut s, &p, End);
     assert_eq!(s.page.card.id, Some(three));
+    assert!(text(&draw(&mut s, &p, 80, 24)).contains("3 / 4"));
     key(&mut s, &p, Char('.'));
     assert_eq!(s.page.card.id, Some(four));
     key(&mut s, &p, Esc);

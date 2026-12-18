@@ -86,6 +86,38 @@ class WorktreeTest(unittest.TestCase):
         self.assertEqual(git("diff", "--cached", "--name-only"), "other")
         self.assertEqual(git("rev-parse", "HEAD"), self.base)
 
+    def test_single_branch_push_and_depth_one_follow(self):
+        Path("scripts").mkdir()
+        Path("scripts/release.py").touch()
+        for patch_number in (0, 1):
+            manifest = f'[package]\nversion = "0.1.{patch_number}"\n'
+            Path("Cargo.toml").write_text(manifest, newline="\n")
+            git("add", "scripts/release.py", "Cargo.toml")
+            git("commit", "-m", "Version")
+        release = git("rev-parse", "HEAD")
+        Path("guide.md").write_text("next\n", newline="\n")
+        git("commit", "-am", "Guide")
+        git("push")
+        latest = git("rev-parse", "HEAD")
+        git("clone", "--config", "core.autocrlf=false", "--depth=1", "--single-branch",
+            (self.root / "remote.git").as_uri(), "thin")
+        with contextlib.chdir("thin"):
+            for key in ("user.name", "user.email", "commit.gpgsign"):
+                git("config", key, git("-C", "..", "config", key))
+            self.assertFalse(git("status", "--porcelain"))
+            policy = git("config", "--get-all", "remote.origin.fetch")
+            git("switch", "-c", "feature/7")
+            Path("guide.md").write_text("edit\n", newline="\n")
+            kitchen.save("Edit", ["guide.md"])
+            head = git("rev-parse", "HEAD")
+            self.assertEqual(git("ls-remote", "origin", "refs/heads/feature/7").split()[0], head)
+            self.assertEqual(kitchen.merge_plan(release), ((0, 1, 1), "success"))
+            self.assertEqual(kitchen.merge_plan(latest), ((0, 1, 1), "skipped"))
+            self.assertEqual(git("config", "--get-all", "remote.origin.fetch"), policy)
+            self.assertEqual(git("rev-list", "--count", "main"), "1")
+            self.assertEqual(git("rev-parse", "HEAD"), head)
+            self.assertFalse(git("status", "--porcelain"))
+
     def parallel_features(self, conflict=False):
         def version(n):
             package = f'name = "sample"\nversion = "0.1.{n}"\n'
@@ -240,18 +272,18 @@ class ReviewTest(unittest.TestCase):
         old = '[package]\nversion="0.1.0"'
         new = '[package]\nversion="0.1.1"'
         with patch.object(kitchen, "run"), patch.object(kitchen, "git") as git_read:
-            git_read.side_effect = [old, old, "scripts/release.py"]
+            git_read.side_effect = ["false", old, old, "scripts/release.py"]
             kitchen.delivery(5, "docs")
             for inputs in ([old, old, ""], [new, old, "scripts/release.py"]):
-                git_read.side_effect = inputs
+                git_read.side_effect = ["false", *inputs]
                 with self.assertRaises(ValueError):
                     kitchen.delivery(5, "release")
             for job in jobs:
                 job["conclusion"] = "success"
-            git_read.side_effect = [new, old, "scripts/release.py"]
+            git_read.side_effect = ["false", new, old, "scripts/release.py"]
             kitchen.delivery(5, "release")
             jobs[-1]["conclusion"] = "skipped"
-            git_read.side_effect = [new, old, "scripts/release.py"]
+            git_read.side_effect = ["false", new, old, "scripts/release.py"]
             with self.assertRaises(ValueError):
                 kitchen.delivery(5, "partial")
 

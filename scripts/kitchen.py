@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -151,7 +152,10 @@ def push(branch, verified=None):
         if private(path):
             raise ValueError(f"Private or generated path in branch history: {path}")
     run("git", "push", "origin", f"{head}:refs/heads/{branch}")
-    run("git", "branch", "--set-upstream-to", f"origin/{branch}", branch)
+    # A single-branch clone may track only main. Respect its existing fetch policy.
+    tracking = git("for-each-ref", "--format=%(objectname)", f"refs/remotes/origin/{branch}").strip()
+    if tracking == head:
+        run("git", "branch", "--set-upstream-to", f"origin/{branch}", branch)
 
 
 def check():
@@ -296,14 +300,29 @@ def refresh(pr, branch):
     return head
 
 
-def delivery(run_id, sha):
+def release_jobs(sha, *repo):
     # A workflow can be green with skipped jobs. Check the version at the
     # merge itself, even if a second feature has since landed on main.
+    current = version.version(git(*repo, "show", f"{sha}:Cargo.toml"))
+    previous = version.version(git(*repo, "show", f"{sha}^:Cargo.toml"))
+    first = not git(*repo, "ls-tree", "--name-only", f"{sha}^", "--", "scripts/release.py")
+    return current, "success" if first or current > previous else "skipped"
+
+
+def merge_plan(sha):
+    if git("rev-parse", "--is-shallow-repository").strip() == "true":
+        # Fetch the merge and its parents without moving the caller's shallow boundary.
+        with tempfile.TemporaryDirectory() as scratch:
+            run("git", "init", "--quiet", "--bare", scratch)
+            origin = git("remote", "get-url", "origin").strip()
+            run("git", "-C", scratch, "fetch", "--no-tags", "--depth=2", origin, sha)
+            return release_jobs(sha, "-C", scratch)
     run("git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
-    current = version.version(git("show", f"{sha}:Cargo.toml"))
-    previous = version.version(git("show", f"{sha}^:Cargo.toml"))
-    first = not git("ls-tree", "--name-only", f"{sha}^", "--", "scripts/release.py")
-    expected = "success" if first or current > previous else "skipped"
+    return release_jobs(sha)
+
+
+def delivery(run_id, sha):
+    current, expected = merge_plan(sha)
     jobs = api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
     results = {job["name"]: job["conclusion"] for job in jobs}
     if results.get("Kitchen CI") != "success":

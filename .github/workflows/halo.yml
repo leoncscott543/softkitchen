@@ -416,8 +416,10 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<< "$RESULTS"
+          # Counting the groups catches an accidentally dropped dependency.
+          # A skipped job still has a result and belongs in this count.
           jq -e '
-            .checks.result == "success" and
+            length == 9 and .checks.result == "success" and
             (if .checks.outputs.full == "true" then
                all(.[]; .result == "success")
              else

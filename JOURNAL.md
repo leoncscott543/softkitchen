@@ -105,3 +105,9 @@ Keep [agent attachments out of new captures](halo/ARCHITECTURE.md#the-project-do
 The note said “I still expect 2.” The program printed `10`. The copy wouldn't build. Take the compiler log away and I can still point to the missing header on the second line of `main.c`. I can't quote the compiler anymore. I never knew the contents of the header from those records.
 
 We can [try both answers](hotskillet/HALO.md#try-both-answers) against one saved revision. Give each reader [only what it can use now](hotskillet/RUNTIME.md#give-another-agent-the-same-context). What happens when we have to take that same evidence away in the middle of a conversation?
+
+## 2026-12-18 · What could we see then?
+
+I can hand you the exact file I was looking at. Can I also hand you the moment? We tried asking about a file and a compiler action just before we recorded the connection between them. Both were there. The answer to “who used this?” changed one row later.
+
+Give a person and an agent [the same typed way to look](halo/ARCHITECTURE.md#reading-at-the-event-horizon). Keep the file, the moment and the connection distinct. How much of that moment could we still open after closing the project?

@@ -187,7 +187,7 @@ impl Pool {
                 .is_none_or(|s| self.words.words[r.name as usize].contains(s))
     }
 
-    fn is_head(&self, n: u32, r: Row, at: Option<u32>) -> bool {
+    pub(super) fn is_head(&self, n: u32, r: Row, at: Option<u32>) -> bool {
         let versions = postings(&self.versions, r.name);
         let end = at.map_or(versions.len(), |cut| {
             versions.partition_point(|&i| i <= cut)

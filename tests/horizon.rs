@@ -1,0 +1,197 @@
+use halo_core::{Error, Evidence, Id, Kind, Limits, Moment, Pool, ROWS, Relation, Result, Select};
+
+#[test]
+fn earlier_bytes_survive_a_rejected_save_a_gap_and_an_undo() -> Result<()> {
+    let mut p = Pool::with_limits(Limits {
+        records: 64,
+        payload_bytes: 6,
+    })?;
+    let empty = p.moment();
+    let old = p.put("main.c", "c", b"1+1")?;
+    let twin = p.put("copy.c", "c", b"1+1")?;
+    let held = p.moment();
+    let lease = p.view().bytes(old)?.unwrap();
+    assert_eq!(p.put("main.c", "c", b"too large"), Err(Error::PayloadLimit));
+    assert_eq!(p.moment(), held);
+    let edited = p.put("main.c", "c", b"9+1")?;
+    let gap = p.missing("main.c", "read-incomplete")?;
+    let missing = p.moment();
+    let gone = p.remove("main.c")?;
+    let undo = p.put("main.c", "c", b"1+1")?;
+    p.add(Kind::Data, "main.c", "unrelated", None, Evidence::Declared)?;
+
+    assert!(p.at(empty)?.head("main.c").is_none());
+    assert_eq!(p.at(empty)?.query(Select::Timeline)?.count(), 0);
+    let view = p.at(held)?;
+    assert_eq!(view.head("main.c").unwrap().id, old);
+    assert_eq!(view.head("copy.c").unwrap().id, twin);
+    assert_ne!(old, twin);
+    assert_eq!(view.query(Select::To(old))?.count(), 0);
+    assert!(view.read(edited).is_err());
+    assert!(view.bytes(edited).is_err());
+    assert!(view.location(edited).is_err());
+    assert!(view.query(Select::From(edited)).is_err());
+    assert!(view.query(Select::Since(missing)).is_err());
+    let stopped = p.at(missing)?;
+    assert_eq!(stopped.head("main.c").unwrap().evidence, Evidence::Unknown);
+    assert!(stopped.bytes(gap)?.is_none());
+    assert_eq!(
+        p.at(Moment::through(gone))?.head("main.c").unwrap().kind,
+        Kind::Removed
+    );
+    let live = p.view();
+    assert_ne!(old, undo);
+    assert_eq!(live.head("main.c").unwrap().id, undo);
+    assert_eq!(
+        live.query(Select::History("main.c"))?
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        [undo, gone, gap, edited, old]
+    );
+    assert_eq!(
+        live.query(Select::State)?.map(|r| r.id).collect::<Vec<_>>(),
+        [undo, twin]
+    );
+    assert_eq!(live.query(Select::Kind(Kind::Gap))?.count(), 1);
+    assert_eq!(
+        live.query(Select::Since(held))?.next_back().unwrap().id,
+        edited
+    );
+    assert_eq!(live.bytes(undo)?.unwrap().body_hash(), lease.body_hash());
+    drop(p);
+    assert_eq!(lease.to_vec(), b"1+1");
+    Ok(())
+}
+
+#[test]
+fn a_claim_arrives_after_both_endpoints() -> Result<()> {
+    let mut p = Pool::new()?;
+    let file = p.put("main.c", "c", b"")?;
+    let build = p.add(Kind::Build, "inspect", "c", None, Evidence::Observed)?;
+    let action = p.add(Kind::Action, "clang", "compiler", None, Evidence::Observed)?;
+    let held = p.moment();
+    let claim = p.connect(
+        file,
+        Relation::Input,
+        action,
+        "argument",
+        Some(build),
+        Evidence::Declared,
+    )?;
+    let image = p.add(
+        Kind::Image,
+        "dinner",
+        "image",
+        Some(&[0xba, 2]),
+        Evidence::Observed,
+    )?;
+    let code = p.instruction(image, 0x1234, 0..2, "mov", "x86_64")?;
+    let past = p.at(held)?;
+    assert!(past.bytes(file)?.unwrap().is_empty());
+    assert!(past.read(claim).is_err());
+    for sel in [
+        Select::From(file),
+        Select::To(action),
+        Select::Scope(build),
+        Select::Relation(Relation::Input),
+    ] {
+        assert!(past.query(sel)?.next().is_none());
+        let r = p.view().query(sel)?.next().unwrap();
+        assert_eq!(
+            (r.id, r.name, r.evidence),
+            (claim, "argument", Evidence::Declared)
+        );
+        let link = r.link.unwrap();
+        assert_eq!(
+            (link.from, link.relation, link.to, link.scope),
+            (file, Relation::Input, action, Some(build))
+        );
+    }
+    assert_eq!(p.view().location(code)?, Some((image, 0x1234)));
+    assert_eq!(p.view().bytes(code)?.unwrap().bit(9), Some(true));
+    Ok(())
+}
+
+#[test]
+fn sessions_positions_and_ids_cannot_be_interchanged() -> Result<()> {
+    let mut p = Pool::new()?;
+    let mut other = Pool::new()?;
+    let zero = p.moment();
+    let a = p.directory(".")?;
+    let b = other.directory(".")?;
+    let here = p.moment();
+    assert_eq!(zero.to_string().parse::<Moment>()?, zero);
+    assert_eq!(here.to_string().parse::<Moment>()?, here);
+    assert_eq!(a.to_string().parse::<Id>()?, a);
+    assert!(here.to_string().parse::<Id>().is_err());
+    assert!(a.to_string().parse::<Moment>().is_err());
+    for bad in [
+        "",
+        "1",
+        "#1",
+        "0000000000000000#+1",
+        "0000000000000000#0",
+        "0000000000000000#01",
+        "0000000000000000#4294967296",
+        "000000000000000g#1",
+    ] {
+        assert!(bad.parse::<Id>().is_err(), "{bad}");
+    }
+    assert!(p.at(format!("{:016x}@2", p.epoch()).parse()?).is_err());
+    assert!(p.at(other.moment()).is_err());
+    let v = p.view();
+    assert!(v.read(b).is_err());
+    assert!(v.bytes(b).is_err());
+    assert!(v.query_before(Select::State, Some(b)).is_err());
+    for sel in [
+        Select::From(b),
+        Select::To(b),
+        Select::Scope(b),
+        Select::Since(other.moment()),
+    ] {
+        assert!(v.query(sel).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn pages_agree_with_a_fresh_scan_at_the_original_cut() -> Result<()> {
+    use std::collections::HashMap;
+    let mut p = Pool::new()?;
+    for i in 0..ROWS + 30 {
+        p.put(&format!("{}.c", i % 83), "c", &i.to_le_bytes())?;
+    }
+    let at = p.moment();
+    for i in 0..83 {
+        p.remove(&format!("{i}.c"))?;
+    }
+    let mut heads = HashMap::new();
+    let mut files = Vec::new();
+    for n in 1..=at.cut() {
+        let row = p.get(p.id(n).unwrap()).unwrap();
+        if row.kind == Kind::File {
+            heads.insert(row.name, row.id);
+            files.push(row.id);
+        }
+    }
+    let mut state = heads.into_values().collect::<Vec<_>>();
+    state.sort_by_key(|id| id.number());
+    for (sel, mut expected) in [(Select::State, state), (Select::Kind(Kind::File), files)] {
+        expected.reverse();
+        let mut seen = Vec::new();
+        loop {
+            let mut page = p
+                .at(at)?
+                .query_before(sel, seen.last().copied())?
+                .take(13)
+                .peekable();
+            if page.peek().is_none() {
+                break;
+            }
+            seen.extend(page.map(|r| r.id));
+            assert!(seen.len() <= expected.len());
+        }
+        assert_eq!(seen, expected);
+    }
+    Ok(())
+}

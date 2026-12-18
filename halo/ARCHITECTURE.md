@@ -186,6 +186,12 @@ A bookmark binds a query to a run, artifact references, and stream positions. A 
 
 A trace can show what a person did. An agent can suggest why. When a person chooses to record what they wanted, keep their words alongside the moment they refer to and distinguish them from the agent's interpretation. Leave room for them to change their mind.
 
+#### Reading at the event horizon
+
+Start with a typed [Core reader](core/horizon.rs). An `Id` names one observation. A `Moment` names a session and the last row we can see. Keep the moment across edits. Open a `Horizon` at that moment to read the path state, the timeline and the links that existed then. The two ends of a link can both be visible before we learn how they relate.
+
+A reader borrows the existing indexes. A page cursor moves through the answer while the moment stays put. Project bytes are separate leases. A missing observation, a removal and an observed empty file give different answers. This first bookmark covers one in-memory pool. It cannot reach into another session or recover a change the observer missed.
+
 ### 5. Design memory around the work
 
 **Cache locality comes first in every low-level decision in Halo.** Start with the question someone is asking and trace the bytes needed to answer it. Put frequently used fields together, keep unrelated bytes out of that path and preserve the same identities across storage layouts. This applies to receiving an edit, building indexes, following a connection, analyzing a column, drawing a frame and handing data to another process.

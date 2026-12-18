@@ -1,19 +1,22 @@
 //! One indexed, append-only memory pool per session. See [the guide](../CORE.md).
 //!
 //! ```
-//! use halo_core::{Kind, Pool, Query};
+//! use halo_core::{Pool, Select};
 //! let mut p = Pool::new()?;
 //! let old = p.put("main.c", "c", b"1+1")?;
-//! let now = p.put("main.c", "c", b"9+1")?;
-//! assert_eq!(p.bytes(old).unwrap().byte(0), Some(b'1'));
-//! assert_eq!(p.get(now).unwrap().kind, Kind::File);
-//! assert_eq!(p.count(&Query::parse("kind=file")?), 2);
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! let then = p.moment();
+//! p.put("main.c", "c", b"9+1")?;
+//! let past = p.at(then)?;
+//! assert_eq!(past.head("main.c").unwrap().id, old);
+//! assert_eq!(past.bytes(old)?.unwrap().byte(0), Some(b'1'));
+//! assert_eq!(p.view().query(Select::History("main.c"))?.count(), 2);
+//! # Ok::<(), halo_core::Error>(())
 //! ```
 #![forbid(unsafe_code)]
 mod bytes;
 mod code;
 mod columns;
+mod horizon;
 mod index;
 mod query;
 #[cfg(test)]
@@ -23,6 +26,7 @@ use bytes::Arena;
 pub use bytes::{BLOCK, Bytes, Prepared};
 pub use columns::{Batch, ROWS, Sealed};
 use columns::{Page, Row};
+pub use horizon::{Horizon, Moment, Select};
 use index::Index;
 pub use query::Query;
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc, time::Instant};
@@ -37,6 +41,7 @@ pub enum Error {
     BodyTooLarge,
     DigestConflict,
     UnknownId,
+    UnknownMoment,
     InvalidRange,
     InvalidKind,
     InvalidRelation,
@@ -52,6 +57,7 @@ impl fmt::Display for Error {
             Self::BodyTooLarge => "a body exceeds the 32-bit span limit",
             Self::DigestConflict => "digest matched unequal bytes",
             Self::UnknownId => "unknown ID in this session",
+            Self::UnknownMoment => "moment outside this session or beyond the view",
             Self::InvalidRange => "range outside the parent bytes",
             Self::InvalidKind => "this record kind requires a typed constructor",
             Self::InvalidRelation => "relation does not accept those endpoints",

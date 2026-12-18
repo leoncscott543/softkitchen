@@ -1,0 +1,283 @@
+name: Halo
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: halo-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      native: ${{ steps.matrix.outputs.native }}
+      static: ${{ steps.matrix.outputs.static }}
+      android: ${{ steps.matrix.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: matrix
+        name: Read the release targets
+        run: |
+          for group in native static android; do
+            rows=$(jq -ce --arg group "$group" '.[$group] | select(length > 0)' scripts/targets.json)
+            echo "$group=$rows" >> "$GITHUB_OUTPUT"
+          done
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: shellcheck halo.sh scripts/halo.command scripts/portable.sh scripts/cosmocc-icon.sh
+      - run: python3 -B scripts/test_launcher.py
+      - run: python3 -B scripts/test_package.py
+      - run: python3 halo/test_kernel.py
+      - run: cargo test --locked
+      - name: Exercise host build tools through Halo
+        run: |
+          cargo build --locked
+          target/debug/halo --once hello-world --exec cmake -S . -B build/ci
+          target/debug/halo --once hello-world --exec cmake --build build/ci
+          test "$(hello-world/build/ci/hello)" = "Hello World ! 1+ 1 = 2"
+      - name: Drive bare-metal builds from the host
+        run: |
+          for target in thumbv6m-none-eabi thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
+            rustup target add "$target"
+            target/debug/halo --once . --exec rustc --edition=2024 --crate-type lib \
+              --target "$target" --emit=obj halo/fixtures/embedded.rs -o "target/$target.o"
+            test -s "target/$target.o"
+            file "target/$target.o"
+          done
+
+  native:
+    needs: checks
+    name: Run / ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.checks.outputs.native) }}
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      BINARY: target/${{ matrix.target }}/release/halo${{ matrix.suffix }}
+      HALO_REQUIRE_LANGUAGES: ${{ matrix.require_languages }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: rustup target add "$RUST_TARGET"
+      - run: cargo test --locked --target "$RUST_TARGET"
+      - run: cargo build --locked --release --target "$RUST_TARGET"
+      - run: python -B halo/test_cli.py "$BINARY" -v
+      - run: python scripts/package.py pack "$RUST_TARGET" "$BINARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          retention-days: 7
+          name: package-${{ matrix.target }}
+          path: artifacts/halo-*
+          if-no-files-found: error
+      - name: Exercise the native launcher from an extracted ZIP
+        run: |
+          python scripts/package.py bundle artifacts
+          unzip -q artifacts/halo-universal.zip -d "test launch"
+          cd "test launch/halo-universal"
+          case "$RUST_TARGET" in
+            i686-pc-windows-msvc)
+              # A 32-bit-only test bundle on the x64 runner.
+              unset PROCESSOR_ARCHITEW6432
+              export PROCESSOR_ARCHITECTURE=x86
+              cmd.exe //d //c "halo.cmd --version" ;;
+            *-windows-msvc) cmd.exe //d //c "halo.cmd --version" ;;
+            *-apple-darwin) ./halo.command --version ;;
+            *) ./halo --version ;;
+          esac
+
+  static:
+    needs: checks
+    name: Static Linux / ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.checks.outputs.static) }}
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      EMULATOR: qemu-${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add "$RUST_TARGET"
+      - name: Link self-contained executable
+        env:
+          RUSTFLAGS: -C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static
+        run: cargo build --locked --release --target "$RUST_TARGET"
+      - name: Validate binary and run under QEMU
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+          binary="target/$RUST_TARGET/release/halo"
+          file "$binary"
+          readelf -l "$binary" > headers
+          if grep -q INTERP headers; then exit 1; fi
+          "$EMULATOR" "$binary" --version
+          "$EMULATOR" "$binary" --help
+          # Only Halo runs under emulation. The C compiler and its output run on the host.
+          output=$("$EMULATOR" "$binary" --once hello-world)
+          test "$output" = "Hello World ! 1+ 1 = 2"
+          python3 scripts/package.py pack "$RUST_TARGET" "$binary"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          retention-days: 7
+          name: package-${{ matrix.target }}
+          path: artifacts/halo-*
+          if-no-files-found: error
+
+  android:
+    needs: checks
+    name: Android terminal / ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.checks.outputs.android) }}
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      CLANG_PREFIX: ${{ matrix.clang }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add "$RUST_TARGET"
+      - name: Cross-link with the runner's Android NDK (API 24)
+        shell: bash
+        run: |
+          tools="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          linker="$tools/${CLANG_PREFIX}24-clang"
+          test -x "$linker"
+          key="CARGO_TARGET_${RUST_TARGET^^}_LINKER"
+          export "${key//-/_}=$linker"
+          cargo build --locked --release --target "$RUST_TARGET" --bin halo
+          binary="target/$RUST_TARGET/release/halo"
+          "$tools/llvm-readelf" -h "$binary"
+          python3 scripts/package.py pack "$RUST_TARGET" "$binary"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          retention-days: 7
+          name: package-${{ matrix.target }}
+          path: artifacts/halo-*
+          if-no-files-found: error
+
+  portability:
+    name: Compile checks / additional hosts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Rust APIs without promising a linked binary
+        run: |
+          for target in x86_64-unknown-freebsd i686-unknown-freebsd aarch64-unknown-freebsd \
+                        x86_64-unknown-netbsd x86_64-unknown-illumos \
+                        powerpc64le-unknown-linux-gnu s390x-unknown-linux-gnu loongarch64-unknown-linux-gnu; do
+            rustup target add "$target"
+            cargo check --locked --target "$target"
+          done
+          # redb 2.6 requires flock, unavailable on the Solaris target.
+          rustup target add x86_64-pc-solaris
+          rustc --edition=2024 --target x86_64-pc-solaris --emit metadata halo/main.rs -o target/solaris.rmeta
+
+  distribution:
+    needs: [checks, native, static, android, portability]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Build the portable launcher and embed its icon
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64 cpp patch unzip
+          curl -fsSL --retry 3 https://cosmo.zip/pub/cosmocc/cosmocc-4.0.2.zip -o cosmocc.zip
+          echo '85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44  cosmocc.zip' | sha256sum -c -
+          sdk="$RUNNER_TEMP/cosmocc"
+          unzip -q cosmocc.zip -d "$sdk"
+          # Make just the build tools native Linux executables on this runner.
+          "$sdk/bin/ape-x86_64.elf" "$sdk/bin/assimilate" -c \
+            "$sdk"/bin/{apelink,fixupobj,mktemper,pecheck,*-linux-cosmo-gcc,*-linux-cosmo-ld} \
+            "$sdk"/libexec/gcc/*/*/{as,cc1,collect2,ld,ld.bfd}
+          export PATH="$sdk/bin:$PATH"
+          bash scripts/cosmocc-icon.sh -Os -Wall -Wextra -o launcher.com scripts/portable.c -Wl,-u,__zipos_get
+          python3 scripts/package.py portable dist launcher.com publish/Halo.exe --complete
+          pecheck publish/Halo.exe
+          (cd publish && sha256sum Halo.exe > SHA256SUMS)
+      - name: Run the packaged application on Linux
+        run: python3 -B halo/test_cli.py publish/Halo.exe -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          retention-days: 7
+          name: halo-distribution
+          path: publish/
+          if-no-files-found: error
+
+  packaged:
+    needs: distribution
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm, macos-15, macos-15-intel, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: halo-distribution
+          path: publish
+      - run: python -B halo/test_cli.py publish/Halo.exe -v
+
+  required:
+    name: Kitchen CI
+    needs: [checks, native, static, android, portability, distribution, packaged]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every test and package
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

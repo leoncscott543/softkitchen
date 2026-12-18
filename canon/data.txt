@@ -1,0 +1,828 @@
+HALO DATA CANON
+
+Companion list - connections.txt covers immutable links, time, physical aliases and cycle attribution.
+Boundary cases - bounds.txt covers composition, external input and the limits of observation.
+
+01  Identity across every layer
+
+  01.01  Functional PID (FPID) - immutable identity of an operation, from a source expression to a machine instruction or a Halo action
+  01.02  Operation revision - immutable FPID for an exact definition, enclosing context, prior version, origin
+  01.03  Operation occurrence - immutable FPID for a particular invocation, firing or execution, definition FPID, run, ordinal
+  01.04  OS process ID - host, boot, namespace, PID, start generation, process lifetime, associated operation occurrences
+  01.05  Data ID (DID) - immutable identity of any datum, including code, state, metadata, relationship, event, measurement or observation
+  01.06  Data revision - fresh DID for each changed state, continuing entity DID, predecessor, change, validity
+  01.07  Data occurrence - parent revision DID, stable path or range, coordinate system, occurrence ordinal, role
+  01.08  Content identity - exact bytes or canonical value, comparison rules, independent occurrences with equal contents
+  01.09  Dual role - code as a DID that can be stored or changed, FPIDs for what that code defines or performs
+  01.10  Location history - each DID and FPID, zero or more time-scoped aliases, physical backing when observed, reason for each gap
+  01.11  Operation to operation - calls, schedules, interrupts, implements, translates, inlines, replaces, observes, controls
+  01.12  Data to operation - input, argument position, instruction fetch, operand use, configuration, trigger, condition
+  01.13  Operation to data - output, return value, observation, side effect, changed region, emitted artifact
+  01.14  Data to data - version, part, encoding, copy, alias, derivation, correspondence, equality, evidence
+  01.15  Relationship identity - immutable DID, typed endpoints, direction, role, order, multiplicity, scope, time, supporting record
+  01.16  Transformation identity - FPID, ordered input and output IDs, one-to-many splits, many-to-one merges, discarded inputs, synthetic outputs
+  01.17  Identity reconciliation - source namespace, imported ID, candidate matches, collisions, equivalence claim, correction, supersession
+  01.18  Selection identity - question, project, draft, build, artifact, run, time, observer and indexed stream positions
+  01.19  ID lifetime - never reused, independent of address, process, row position, file path and retention of the payload
+  01.20  Derived identity - immutable parent ID plus typed coordinate and role for every addressable part, including a single bit
+  01.21  Issuance epoch - issuer, restart or fork, parent checkpoint, namespace, sequence range, exhaustion rule
+  01.22  Import conflict - authoritative key, competing payloads, witnesses, affected claims, resolution status
+
+02  Location aliases and physical memory
+
+  02.01  Identity issuance - immutable key, kind, namespace, issuer, creation sequence, entity or occurrence, schema
+  02.02  Logical continuity - durable entity, definition revision, snapshot, invocation, occurrence, parent, retirement
+  02.03  Content equivalence - digest algorithm, byte extent, canonicalization, equality check, shared backing
+  02.04  Value representation - semantic value, type, bit width, encoding, endianness, unit, scale, layout, validity
+  02.05  Range identity - immutable parent revision, coordinate system, half-open span, bit mask, ordinal and role
+  02.06  Materialization - represented ID, representation ID, holder, purpose, original or observation copy, validity
+  02.07  Location assertion - alias ID, representation slice, address-space instance, range, generation, instant or interval, evidence
+  02.08  File location - artifact revision, member, section, byte offset, length, backing file identity
+  02.09  Code location - operation revision, code version, instruction or operand range, image-relative offset, load mapping
+  02.10  Register location - thread context or sample, ISA, register bank, lane, bit range, instruction position, validity
+  02.11  Immediate location - instruction ID, encoded operand bits, interpretation, constant or expression, use site
+  02.12  Virtual location - process space, virtual range, mapping generation, allocation generation, active interval
+  02.13  Physical location - machine, boot, physical domain, page frame, page size, in-page span, sample instant or proven lifetime
+  02.14  Translation - from and to domains, page or segment extents, offset transform, observation, size, uncertainty
+  02.15  Nested location - guest virtual, guest physical, host physical, translation stage, VM instance, observation time
+  02.16  Device location - device, queue or context, memory kind, device virtual range, DMA or I/O mapping, residency
+  02.17  Composite placement - fragments, piece offsets, replicas, shared frames, overlapping views, inconsistent samples
+  02.18  Nonresident state - unmaterialized, optimized away, expression only, swapped, compressed, discarded, unavailable
+  02.19  Alias change - load, spill, reload, copy, move, remap, page migration, reuse, release, invalidation, evidence
+  02.20  Forward lookup - ID and time, selected representation, possible locations, covered ranges, unresolved pieces
+  02.21  Reverse lookup - space, generation, address range and time, matching IDs and roles, gaps, ambiguity
+  02.22  Physical translation result - observed frame and byte offset, unresolved translation, access restricted, absent backing, stale sample
+  02.23  Observer storage - DID of captured record, Halo buffer and row, distinct aliases for subject memory and recorder memory
+  02.24  Address reuse - former occupant, lifetime end event, new occupant, lifetime start event, intervening uncertainty
+
+03  Time, evidence and causality
+
+  03.01  Event identity - immutable event DID, subject IDs, activity FPID, producer, stream, sequence, event type
+  03.02  Clock reading - clock ID, raw ticks, frequency, epoch, monotonicity, resolution, timestamp precision
+  03.03  Clock relation - domain pair, offset, rate, drift, synchronization event, validity window, uncertainty
+  03.04  Temporal scope - event time, valid time, capture time, ingestion time, publication time, expiration
+  03.05  Partial order - producer sequence, causal predecessor, synchronization boundary, concurrency, unresolved order
+  03.06  Causal link - explicit call, data dependence, control dependence, trigger, message, resource transfer, intervention
+  03.07  Association - shared context, correlation, temporal coincidence, statistical relationship, alternative causes
+  03.08  Evidence class - observed, derived, inferred, simulated, reported, assumed, disputed, unknown
+  03.09  Evidence provenance - source, recorder revision, raw record, conversion, supporting IDs, confidence, reproducibility
+  03.10  Missing evidence - absent, inapplicable, unobserved, unavailable, redacted, expired, dropped, ambiguous, invalid
+  03.11  Capture contract - scope, expected events, resolution, completeness criterion, known exclusions, unknown denominator
+  03.12  Coverage accounting - expected count, directly evidenced, reconstructed, uncertain, missing, duplicate, zero observations
+  03.13  Correction - superseded DID, replacement DID, reason, author, effective time, discovery time
+  03.14  Distributed snapshot - included producer epochs, position per stream, unresolved predecessors, completeness by scope
+  03.15  Observation limit - subject, observable quantity, lower and upper bounds, units, resolution, calibration, saturation, error
+  03.16  Negative observation - expected condition, watched boundary, interval, coverage and losses, evidence for absence
+
+04  Universal representations
+
+  04.01  Substrate - physical medium, document, file, signal, circuit, machine, abstract machine, formal system
+  04.02  Notation - language, dialect, alphabet, grammar, conventions, semantics, implementation, version, extensions
+  04.03  Raw evidence - original bits, octets, non-octet words, symbols, cells, samples, scans, physical marks, ordering
+  04.04  Unit system - bit numbering, word size, addressable unit, radix, byte order, polarity, precision, scale
+  04.05  Structure - scalar, sequence, record, variant, map, set, multiset, tree, graph, tensor, stream, relation
+  04.06  Coordinate - axis, origin, dimension, resolution, stride, interval, index, spatial extent, uncertainty
+  04.07  Composition - part, whole, reference, ordering, nesting, overlap, shared substructure, cycle
+  04.08  Interpretation - artifact DID, decoder, semantics, execution context, alternative readings, undecoded ranges
+  04.09  Primitive action - input ports, state read, rule or instruction, state change, outputs, effects, constraints
+  04.10  State space - variables, domains, legal configurations, initial and terminal states, invariants, unreachable states
+  04.11  Transition - preconditions, prior state, triggering event, chosen action, successor state, possible alternatives
+  04.12  Computation model - sequential, concurrent, distributed, reactive, relational, symbolic, continuous, probabilistic, hybrid
+  04.13  Evaluation - strict, lazy, speculative, deferred, partial, demand-driven, simultaneous, fixed point
+  04.14  Control - entry, exit, continuation, branch, recursion, iteration, interruption, cancellation, nontermination
+  04.15  Interaction - port, direction, message, shared state, effect, environment, protocol, synchronization
+  04.16  External dependency - unavailable service, undocumented device, external rule, human decision, unresolved behavior
+  04.17  Incomplete artifact - fragment, draft, ambiguous parse, missing media, binary only, corrupt region, incompatible toolchain
+  04.18  Opaque artifact - immutable raw DID or catalog reference, known boundaries, observed inputs and outputs, unknown internals
+  04.19  Extension - namespaced kind, version, owner, units, identity rule, translation, original payload, unsupported properties
+  04.20  Numeric representation - integer, fixed point, floating point, arbitrary precision, rational, complex, signed zero, infinity, NaN payload
+  04.21  Abstract data - boolean, character, string, bytes, enum, reference, handle, function, type, resource, error, optional value
+  04.22  Non-textual program - diagram, table, rule set, patch, binary blob, graph, configuration, machine state, learned parameters
+  04.23  Component boundary - subject, version, members, public ports, private state, external dependencies, nested scopes
+  04.24  Port contract - role, direction, meaning, units, type, shape, multiplicity, order, ownership, lifetime, permitted effects
+  04.25  Binding decision - port versions, compatibility evidence, adapter, losses, unresolved obligations, reason for rejection
+  04.26  Composite view - exposed identities, hidden members, shared dependencies, aggregation rule, expansion references
+  04.27  Execution extent - finite, open, stopped or unknown, completed prefix, pending work, termination evidence
+
+05  Product, people and intent
+
+  05.01  Product and project - identity, name, owner, project root, purpose, audience, lifetime, ancestry
+  05.02  Component and target - package, application, library, plugin, host, product, build variant, platform
+  05.03  Requirement - desired outcome, constraint, rationale, owner, priority, acceptance condition
+  05.04  Behavior contract - inputs, output bytes, status, errors, side effects, timing and compatibility bounds
+  05.05  Semantic intent - domain concepts, units, vocabulary, invariant, interpretation, ambiguity
+  05.06  Design decision - alternatives, tradeoffs, recorded reasons, evidence, decision maker, supersession
+  05.07  Experience - scenario, gesture, desired feel, preference, accessibility need, feedback, consent
+  05.08  Work item - issue, owner, scope, dependencies, review state, completion evidence
+  05.09  Authorship - human or agent, contribution, attribution, license, permission, review
+  05.10  Participant boundary - human, organization, agent or service, declared role, authority, external interests, unknown intent
+  05.11  Consequence - intended effect, affected participant, reported or measured outcome, counterevidence, unresolved impact
+
+06  Workspace and Git
+
+  06.01  Repository - object format, worktree, root, remotes without secrets, clone ancestry, shallow boundaries
+  06.02  Reference - branch, tag, symbolic ref, previous target, update reason, reflog position
+  06.03  Commit - parents, tree, author, committer, times, message, signature status
+  06.04  Tree entry - parent tree, filename bytes, mode, object ID, type
+  06.05  Content object - blob ID, raw length, digest, logical content, presence
+  06.06  Index - stage, tracked path, file mode, staged digest, conflict sides, sparse state
+  06.07  Working copy - untracked, ignored, modified, renamed, generated or deleted path, content hash
+  06.08  Checkout transform - line-ending rules, attributes, filters, encoding, symlinks, LFS pointer and payload
+  06.09  Revision change - before and after, hunk, insertion, removal, rename evidence, merge base, resolution
+  06.10  Repository links - submodule, external origin, vendored source, pinned version, subtree
+  06.11  Local history - stash, checkpoint, uncommitted revision, restore action, branch and divergence
+
+07  Files, authoring and exact characters
+
+  07.01  Volume and directory - mount, case rules, filesystem type, directory membership, device and file IDs
+  07.02  Path resolution - requested path, working directory, canonical path, links, junctions, aliases, overlay
+  07.03  File version - length, byte hash, encoding, modification metadata, permissions, sparse extents
+  07.04  Document buffer - saved revision, dirty revision, unsaved text, partial parse, editor version
+  07.05  Edit operation - insert, delete, replace, source range, destination, undo group, author, logical time
+  07.06  Editor state - opt-in cursor, selection, folds, viewport, diagnostics, active document, focus
+  07.07  Raw byte occurrence - snapshot, byte offset, unsigned value, hexadecimal representation, validity
+  07.08  Bit occurrence - byte occurrence, bit index, numbering convention, value, relevant mask
+  07.09  Encoded unit - encoding, BOM, unit index, byte range, malformed sequence, replacement policy
+  07.10  Unicode scalar - value, code point, name, category, normalization form, combining class, source bytes
+  07.11  Grapheme - ordered scalar spans, boundary rules and version, user-perceived character, direction
+  07.12  Text coordinates - file offset, line, byte column, scalar column, UTF-16 column, display cell, tab stop
+  07.13  Whitespace - space, tab, indentation, trailing spaces, empty line, CR, LF, CRLF, end-of-file state
+  07.14  Glyph and cell - font, glyph, fallback, shaping cluster, width, ligature, baseline, bounds
+  07.15  Occurrences across versions - source anchor, prior positions, move, split, merge, deletion, confidence
+  07.16  Document lineage - untitled buffer, save, rename, split, merge, copy, generated excerpt, patch, undo, redo
+  07.17  File system notification - watched directory, create, modify, replacement, delete, rename pair, coalescing, overflow
+
+08  C translation and syntax
+
+  08.01  Translation unit - language dialect, input file, preprocessor context, module, target
+  08.02  Translation phase - input and execution character sets, newline handling, line splices, phase outputs
+  08.03  Raw token - spelling, kind, byte interval, whitespace, trivia, comments, lexical diagnostics
+  08.04  Preprocessing directive - include, define, undefine, conditional branch, pragma, line remapping
+  08.05  Include resolution - search order, selected path and digest, include site, stack, depth, misses
+  08.06  Conditional region - condition, defined symbols, evaluated result, active or excluded branch
+  08.07  Macro definition - origin, parameters, replacement tokens, built-ins, lifetime, redefinition
+  08.08  Macro expansion - call site, nesting, arguments, pasted or stringized tokens, result, spelling location
+  08.09  Literal - source spelling, radix, suffix, parsed type, mathematical value, represented bits
+  08.10  String storage - raw literal, escapes, concatenation, decoded units, terminator, array length
+  08.11  Format directive - literal pieces, percent marker, conversion, argument slot, width, precision, flags
+  08.12  Expanded token stream - ordered occurrence IDs, synthetic tokens, token origins, expansion positions
+  08.13  Concrete syntax - delimiters, separators, parentheses, trivia, parse errors, missing pieces
+  08.14  Abstract syntax - node kind, children, operators, operands, implicit nodes, declaration references
+  08.15  Diagnostics - severity, rule, stage, location, notes, proposed fixes, suppressed status
+  08.16  Parse decision - grammar production, competing interpretations, selection, recovery edits, unconsumed tokens
+
+09  Language meaning and behavior
+
+  09.01  Scope - parent, namespace, visible declarations, shadowing, lookup outcomes
+  09.02  Symbol - name, declaration, definition, linkage, visibility, canonical identity, mangling
+  09.03  Function - prototype, parameter kinds, variadic boundary, return type, calls, recursion
+  09.04  Type - base type, signedness, qualifiers, size, alignment, rank, aliases, incomplete state
+  09.05  Composite layout - member, offset, padding, packing, bitfield, discriminant, array stride, bounds
+  09.06  Value and object - storage duration, initialization, lifetime, alias, mutability, ownership, addressability
+  09.07  Conversions - promotion, decay, cast, direction, implicitness, precision or information loss
+  09.08  Expression - operation, precedence, associativity, evaluation constraints, result, potential side effects
+  09.09  Control flow - block, successor, branch predicate, loop, return, jump, unreachable region
+  09.10  Data flow - definition, use, dependence, alias group, points-to set, escape and lifetime analysis
+  09.11  Language behavior - defined, unspecified, implementation-defined or undefined cases, assumptions, diagnostics
+  09.12  ABI - data model, calling convention, argument and return placement, stack alignment, variadic rules
+  09.13  Library contract - function semantics, stream state, return value, error indicator, preconditions
+  09.14  Resolution proof - lookup context, candidates, constraints, inferred types, selected binding, rejected alternatives
+
+10  Build definition and actual invocation
+
+  10.01  Build definition - CMake project, version constraints, input list, target, standard, generator, presets
+  10.02  Build graph - targets, actions, prerequisites, order-only constraints, parallelism, critical path
+  10.03  Tool selection - driver, frontend, assembler, linker, Rust host compiler, executable digest, version
+  10.04  Platform selection - build machine, host, target triple, architecture slice, CPU features, sysroot, SDK
+  10.05  Dependency closure - package, version, digest, resolver, source, lockfile, local patch, transitive path
+  10.06  Configuration resolution - declared, inherited, default, overridden and effective settings, precedence
+  10.07  Action attempt - owner, start and end, working directory, normalized arguments, expanded response files
+  10.08  Effective input - declared dependency, file actually read, searched but missing file, generated content
+  10.09  Build-time generation - generator, parameters, template, input and output spans, deterministic seed
+  10.10  Cache - key, hit or miss, invalidation reason, producer, reused artifacts, freshness
+  10.11  Tool process - parent, child, invocation, executable, resource use, output channels, exit reason
+  10.12  Build result - stdout, stderr, warnings, timing, status, candidate, partial artifact, cleanup
+  10.13  Publication - staging filename, destination, collision, rename status, previous digest, decision
+  10.14  Reproducibility - build inputs, path remapping, timestamp, randomness, environment drift, normalized differences
+  10.15  Cross-build roles - native build platform, tool execution platform, produced target, emulation, platform overrides
+  10.16  Dependency resolution - resolver rules, candidates, constraints, selected versions, exclusions, optional features, conflicts
+
+11  Compiler and intermediate states
+
+  11.01  Frontend action - parse, type check, diagnostics, constant evaluation, desugaring, emitted data
+  11.02  IR module - dialect, stage, target, data layout, declarations, definition list, metadata
+  11.03  IR value - identifier, type, constant, operand position, poison or undefined semantics, users
+  11.04  IR operation - opcode, inputs, outputs, attributes, flags, source origin, sequence
+  11.05  Block and region - terminator, predecessors, successors, merge inputs, loop and dominance relationships
+  11.06  Compiler-generated entities - helper, intrinsic, runtime call, thunk, initialization stub, synthetic location
+  11.07  Optimization pass - instance, pipeline, scope, before and after IDs, time, decision, emitted remark
+  11.08  Transformation - fold, inline, eliminate, split, merge, specialize, vectorize, duplicate, reorder
+  11.09  Transformation lineage - input and output sets, removed entities, evidence quality, unknown ancestry
+  11.10  Profile feedback - training run, coverage counts, branch weights, hotness, applied profile version
+  11.11  Machine IR - virtual registers, selection, constraints, liveness, spill slots, scheduling
+  11.12  Code generation - physical register assignment, frame layout, prologue, epilogue, instruction lowering
+  11.13  Incremental compiler - query key, revision, dependency, result hash, invalidation, reuse, work saved
+  11.14  IR dialect boundary - source and target dialect, nested regions, rewrite rule, legalization outcome, unmapped operations
+  11.15  Analysis result - call graph, aliasing, dominance, loop structure, value range, escape analysis, invalidating change
+  11.16  Optimization choice - applicable rewrites, legality, target cost model, predicted cost, rejected choices, recorded rationale
+  11.17  Instruction selection - input operations, legal forms, pattern matches, target features, selected instructions, uncovered values
+  11.18  Live interval - value revision, definition and uses, machine positions, disjoint ranges, conflicting intervals
+  11.19  Allocation decision - register class, candidates, interference, pressure, split, coalescing, spill cost, selected location
+  11.20  Instruction schedule - dependencies, target resources, estimated latency, issue order, hazards, scheduling constraints
+
+12  Assembly, object and link
+
+  12.01  Assembly occurrence - section, label, directive, instruction, operands, comments, source mapping
+  12.02  Instruction representation - ISA mode, byte range, length, opcode, operands, flags, encoding, alignment
+  12.03  Instruction semantics - register reads and writes, possible memory access, branch targets, implicit effects
+  12.04  Object identity - format, architecture, tool identity, byte ranges, alignment, object digest
+  12.05  Object section - name, index, type, raw bytes, flags, ordering, grouping, padding
+  12.06  Object symbol - binding, visibility, section, value, extent, weak or unresolved status
+  12.07  Relocation - site, target, addend, kind, width, expression, resolution, final value
+  12.08  Archive - member index, selection, extraction reason, symbol supplied, unused members
+  12.09  Link action - input order, libraries, search paths, scripts, directives, entry choice, map
+  12.10  Link decisions - binding choice, discarded sections, identical folding, relaxation, generated code, LTO
+  12.11  Range correspondence - object offsets, final image range, extent, contributors, holes, ambiguity
+  12.12  Instruction fields - prefixes, opcode bits, register selectors, addressing mode, index, scale, displacement, immediate bits
+  12.13  Disassembly interpretation - decoder, entry point, ISA state, code or data classification, overlapping candidates, confidence
+
+13  Executable and debug artifacts
+
+  13.01  Binary identity - raw file hash, normalized comparison hash and recipe, code hash, build ID, length
+  13.02  Container structure - PE, ELF, Mach-O or bytecode header, architecture, slice, entry coordinate, flags
+  13.03  Addresses - file offset, section offset, image-relative address, preferred virtual address, live virtual address
+  13.04  Image region - name, raw and virtual sizes, protections, alignment, zero-fill, gaps, overlays
+  13.05  Directory and table - imports, delayed imports, exports, dynamic tags, resources, versions, manifests
+  13.06  Dynamic references - module name, ordinal, symbol version, binding site, resolved target if observed
+  13.07  Initial runtime data - constants, strings, globals, TLS templates, initializers, finalizers
+  13.08  Exception metadata - unwind entries, frame descriptions, handlers, call-site tables, stack maps
+  13.09  Debug companion - PDB or DWARF identity, matching build ID, source checksums, stripped state
+  13.10  Debug correspondence - line table, ranges, inline call chain, discriminator, live variable locations, gaps
+  13.11  Binary delta - compared images, exact differing byte ranges, affected fields, alignment-only differences
+  13.12  Provenance and distribution - publisher, origin, signatures, verification result, SBOM, license obligations
+
+14  Machine, OS and project environment
+
+  14.01  Machine instance - host identity, board, firmware, microcode, hypervisor, guest lineage, boot instance
+  14.02  CPU topology - ISA, extensions, socket, die, core, SMT sibling, logical CPU, affinity, feature mask
+  14.03  Memory topology - RAM, page sizes, allocation granularity, NUMA distance, cache levels, line sizes
+  14.04  Devices - GPU, NPU, display, input, audio, storage, NIC, device path, firmware and driver versions
+  14.05  OS instance - edition, kernel build, ABI, boot configuration, patch state, system libraries, uptime
+  14.06  Service dependency - service or daemon, version, configuration revision, availability, start and stop
+  14.07  Session context - principal reference, session, desktop, working directory, effective rights, isolation
+  14.08  Environment values - allowlisted names, scope, precedence, inherited or overridden, value reference, redaction
+  14.09  System settings - registry or configuration reads, locale, code page, time zone, clock source, path rules
+  14.10  Resource policy - job object, cgroup, CPU set, priority, limits, quotas, power mode, throttling
+  14.11  Filesystems - mount namespace, volume, filesystem, permissions, free space, overlays, case sensitivity
+  14.12  Competing work - scoped background load, available capacity, contention windows, host noise
+  14.13  System background event - boot, suspend, resume, time adjustment, device change, memory pressure, service disruption
+
+15  Process birth, loader and C runtime
+
+  15.01  Launch request - initiator, executable identity, arguments, working directory, inherited resources, policy
+  15.02  Process instance - host, boot, namespace, PID, start sequence, parent, job, image, exit
+  15.03  Address space - space identity, creation, replacement, parent space, sharing, lifetime
+  15.04  Module instance - artifact, loader namespace, load generation, preferred and actual base, load and unload
+  15.05  Mapped image - section, file range, RVA, virtual span, protections, private copies, mapping changes
+  15.06  Loader work - library search, selected dependency, version, fixups, relocations, lazy binding, failures
+  15.07  Entrypoints - loader entry, TLS callbacks, CRT entry, static initializers, main, finalizers, exit hooks
+  15.08  C library instance - runtime version, linkage, initialization, thread local state, locale, errno
+  15.09  C stream - FILE object, descriptor, OS handle, inherited destination, buffering, orientation, text mode
+  15.10  Function activation - operation version, invocation, caller, call site, arguments, return, exception, duration
+  15.11  Frame state - stack bounds, frame identity, saved registers, local slots, unwind data, inline frame
+  15.12  Execution state - thread context, current PC, flags, registers, SIMD lanes, instruction mode, rounding mode
+  15.13  Termination - return from main, flushes, shutdown handlers, process status, signal, abnormal end, cleanup
+
+16  Scheduling, parallelism and synchronization
+
+  16.01  Thread instance - process, OS thread ID, start sequence, entry, stack, TLS, name, lifetime
+  16.02  Schedulable work - task, coroutine, fiber, actor, continuation, queue, dependency, cancellation
+  16.03  Schedule decision - ready, enqueue, dispatch, run, preemption, migration, yield, wait, wake, finish
+  16.04  CPU interval - CPU, process, thread, state, start and end, switch reason, quantum, priority
+  16.05  Asynchronous operation - submit, callback, await, suspend, resume, completion, result or cancellation
+  16.06  Synchronization object - mutex, semaphore, barrier, condition, channel, fence, owner, generation
+  16.07  Synchronization event - request, acquire, release, notify, block, transfer, wait duration, timeout
+  16.08  Atomic operation - location, width, operation, memory ordering, observed value, success, modification order
+  16.09  Concurrency relation - happens-before, reads-from, concurrent, serialized, candidate race, supporting evidence
+  16.10  Progress failure - wait cycle, starvation, contention, priority inversion, livelock, stalled dependency
+  16.11  Interrupt activity - vector or source, CPU, entry, service interval, deferred work, wake target
+  16.12  Timer - requested deadline, clock domain, expiration, delivery time, drift, missed periods
+
+17  Memory, allocation and data lifetime
+
+  17.01  Virtual region - reserve, commit, map, protect, share, unmap, backing, growth, page boundaries
+  17.02  Page state - resident, referenced, dirty, shared, copy-on-write, pinned, large page, NUMA node
+  17.03  Page transition - fault kind, page in or out, migration, eviction, copy-on-write split, service time
+  17.04  Allocator - implementation, heap, pool, arena, size class, alignment, bookkeeping, local cache
+  17.05  Allocation instance - allocation ID, call stack, requested and usable sizes, returned span, reuse generation
+  17.06  Object lifetime - construction, initialization, mutation, borrow, move, destructor, free, ownership transition
+  17.07  Object graph - field, offset, pointer target, interior reference, alias set, handle, root, reachability
+  17.08  Memory access - activity, instruction, address, size, byte mask, read or write, before and after versions
+  17.09  Byte movement - source and destination slices, copy, map, fill, serialize, transform, bytes transferred
+  17.10  Snapshot - consistency scope, quiescent point, captured pages, register set, changed ranges, parent snapshot
+  17.11  Memory accounting - private bytes, commit, resident set, working set, peak, shared attribution, fragmentation
+  17.12  Memory findings - leak, retained object, invalid lifetime, unknown initialization, bounds, detection method
+  17.13  Partial update - attempted range, changed slices, reader visibility, speculative state, commit, durability, rollback
+
+18  OS calls, storage, communication and external effects
+
+  18.01  System call - API, underlying operation, argument references, enter and exit, result, error, duration
+  18.02  Resource handle - kind, owner, handle value, generation, duplicate, inheritance, transfer, close
+  18.03  File operation - open, read, write, seek, truncate, sync, rename, delete, paths, offsets, bytes, errors
+  18.04  Filesystem effect - before and after file versions, journal or commit boundary, visibility, durability
+  18.05  Storage request - volume, block extent, cache path, queue, submit and completion time, retries
+  18.06  Device operation - device request, transfer buffer, completion, driver, timing, result
+  18.07  Local communication - pipe, shared memory, local socket, message, sender, recipient, direction, range
+  18.08  Transport connection - endpoint references, protocol, resolution, handshake, connection lifetime, reuse
+  18.09  Transport activity - stream, segment, packet, size, ordering, latency, loss, retry, flow control
+  18.10  Application exchange - request, response, schema, status, correlation, payload reference, deadlines
+  18.11  External side effect - actor, recipient, effect type, acknowledgment, retry, duplicate, compensating action
+  18.12  Boundary failure - denial, partial transfer, interrupted operation, timeout, disconnection, remote error
+  18.13  Input occurrence - subject boundary, port, event DID, run, channel instance, source if known, sequence, validity
+  18.14  Input provenance - upstream evidence, physical or synthetic origin if established, delivery path, unobserved upstream boundary
+  18.15  Input payload policy - permitted fields, capture mode, redaction, retention, access scope, replay eligibility
+  18.16  Input delivery - offered range, buffered range, delivered range, consumed range, coalescing, splitting, discarded remainder
+  18.17  Input outcome - item, valid empty item, end of stream, blocked, timeout, denied, cancelled, failed, unknown
+  18.18  Implicit input - initial state, clock, entropy, signal, configuration, scheduling choice, shared memory or device observation
+  18.19  Effect lifetime - logical request, execution attempt, recipient, acknowledgment, observed effect, duplicate, compensation
+
+19  Output, terminal and human experience
+
+  19.01  Input stimulus - file, argument, key, pointer, gesture, sensor, timer, script, source device and time
+  19.02  Formatting operation - format occurrence, literal slices, conversion specification, argument version, locale
+  19.03  Formatted representation - numeric digits, sign, padding, encoding, logical newline, terminator treatment
+  19.04  Output byte occurrence - stream instance, write event, stream offset, value, origin slices, conversion role
+  19.05  Buffer transition - pending range, line buffering, flush reason, destination, accepted and remaining bytes
+  19.06  Stream translation - input sequence, emitted bytes, newline translation, encoding conversion, substitution
+  19.07  Output route - stdout or stderr, redirection, pipe reader, file, console, capture boundary, destination receipt
+  19.08  Terminal state - emulator, dimensions, escape sequence, style, cursor, scrolling, screen cell, visibility
+  19.09  Presentation - text shaping, glyph run, surface, window, display scale, frame, presentation timestamp
+  19.10  Interaction state - focus, selection, navigation, action, response, undo, accessibility tree, perceived latency
+  19.11  Human assessment - expected experience, observed difference, annotation, preference, consent, reviewer
+  19.12  Result verification - expected and received bytes, equality, first difference, visual comparison, status, tolerance
+
+20  Binary instrumentation and event capture
+
+  20.01  Instrumentation target - artifact DID, module generation, process and thread set, FPID, instruction span, data region
+  20.02  Instrumentation method - compiler insertion, link insertion, loader hook, dynamic instrumentation, OS event, hardware trace, sampling
+  20.03  Instrumented variant - input image, resulting image, inserted code and data ranges, changed layout, mapping to original
+  20.04  Probe definition - probe ID, purpose, target, condition, selected fields, trigger, capture limit, expected cost
+  20.05  Probe session - installer, configuration, start, enable, disable, removal, failures, effective coverage interval
+  20.06  Event source - provider, event kind, schema version, stream, CPU, thread, sequence, raw payload, lost counts
+  20.07  Invocation trace - caller and callee FPIDs, entry, argument DIDs, return, exceptional exit, paired observations
+  20.08  Execution trace - PC, module instance, instruction, basic block, branch direction, destination, trace gaps
+  20.09  Data trace - watched DID, read, write, address, width, lane mask, value change, accessing FPID
+  20.10  Register sample - PC, architectural register subset, thread context, timestamp, capture reason, missing state
+  20.11  Stack sample - thread, instruction pointers, frame chain, unwind method, inline expansion, truncation, failures
+  20.12  Trace decoding - raw packet range, decoder revision, synchronization point, reconstructed path, uncertainty
+  20.13  Symbolization - image and debug IDs, address normalization, name, source candidates, inline chain, unresolved sites
+  20.14  Coverage evidence - function, region, line, condition, branch, edge, path, counts, uncovered and excluded sets
+  20.15  Instrumentation findings - assertion, sanitizer report, violated condition, origin, affected IDs, reproduction status
+  20.16  Collection budget - sample rate, period, buffer capacity, cost limit, filtering, dropped sequence ranges
+
+21  Profiling and performance attribution
+
+  21.01  Measurement design - question, workload, variant, trial, sample population, units, baseline, acceptance bound
+  21.02  Experimental controls - warmup, repetition, CPU placement, temperature, power policy, input revision, background load
+  21.03  Time decomposition - wall, CPU, user, kernel, off-CPU, queue, service, I/O wait, sleep, blocked time
+  21.04  Cost attribution - exclusive, inclusive, shared, unattributed, parent and child processes, subject and observer
+  21.05  Call profile - FPID, call count, caller distribution, recursion depth, self time, total time, return distribution
+  21.06  Hot regions - source span, IR operation, instruction range, block frequency, path weight, stack aggregation
+  21.07  Latency distribution - start and stop events, sample count, minimum, maximum, median, percentiles, tails, jitter
+  21.08  Throughput - items, bytes, operations, window, saturation point, outstanding work, utilization
+  21.09  Allocation profile - allocation stack, count, sizes, lifetime distribution, peak residency, retained bytes, churn
+  21.10  Memory profile - working set, access stride, reuse distance, bandwidth, locality, faults, contention, copy volume
+  21.11  Wait profile - waiter, resource, owner, blockage, queue depth, wake delay, lock hold time, critical path
+  21.12  I/O profile - direction, logical and transferred bytes, requests, size distribution, service time, retries
+  21.13  Startup profile - spawn, loader, initialization, first useful work, first output, steady state, shutdown
+  21.14  Build profile - invalidations, cache effectiveness, parse and pass costs, linking, artifact growth, edit-to-result time
+  21.15  Observer effect - unobserved baseline protocol, instrumented variant, active collection, isolated overhead, uncertainty
+  21.16  Statistical quality - sample weight, selection bias, resolution, error interval, outliers, variance, missing trials
+
+22  Processor, memory fabric and physical telemetry
+
+  22.01  Counter definition - hardware model, event encoding, unit, scope, supported modes, counter width, availability
+  22.02  Counter reading - raw value, delta, rollover, enabled time, scheduled time, multiplex scaling, uncertainty
+  22.03  Sample attribution - sample PC, event source, precision, possible instruction displacement, CPU, stack
+  22.04  Instruction activity - cycles, reference cycles, retired instructions, issued and retired micro-operations, throughput
+  22.05  Processor pipeline - front-end supply, decode, stalls, execution resources, speculation, retirement, bottleneck classification
+  22.06  Branch behavior - branch class, taken and missed counts, prediction failures, branch history records
+  22.07  Cache behavior - level, instruction or data cache, access, hit, miss, eviction, fill, invalidation, line range
+  22.08  Address translation cost - TLB access, miss, page walk, walk length, latency, page size, shootdown
+  22.09  Coherence - line sharing, invalidations, ownership transfer, cross-core traffic, possible false sharing
+  22.10  Memory fabric - channel, bandwidth, local or remote access, interconnect traffic, queue occupancy, latency
+  22.11  Frequency and power - clock rate, idle state, power domain, voltage, energy interval, throttling, thermal limit
+  22.12  Machine health - temperature, sensor calibration, corrected errors, hardware faults, resets, saturation
+  22.13  Physical observation - sensor or simulator, sampling window, measured quantity, resolution, calibration, attribution limits
+  22.14  Micro-operation mapping - instruction occurrence, decomposition or fusion, execution resources, speculation, retirement, evidence class
+  22.15  Hardware visibility - exposed and hidden state, observation granularity, measurement disturbance, model assumptions
+
+23  Failure, recovery, replay and comparison
+
+  23.01  Failure occurrence - phase, operation, input, failing condition, error class, status, message, propagation
+  23.02  Failure context - last successful operation, stack, registers, loaded images, affected memory, pending work
+  23.03  Crash artifact - dump reference, captured ranges, omissions, process status, exception, symbol match
+  23.04  Nondeterministic input - clock read, random draw, entropy source, environment read, external response, scheduling order
+  23.05  Checkpoint - artifact set, state DIDs, stream positions, pending effects, consistency boundary, restore requirements
+  23.06  Recording - capture contract, ordered inputs, event gaps, checkpoints, captured devices, unsupported operations
+  23.07  Replay - new run ID, recording, start point, substitutions, controlled effects, fidelity, divergence
+  23.08  Simulation - model revision, boundary, assumptions, parameters, state, inputs, simulated results, validation
+  23.09  Alternative run - base bookmark, isolated change, hypothesis, unchanged inputs, controlled variables, outcome
+  23.10  Difference - compared IDs, aligned entities, earliest mismatch, changed ranges, consequence, uncertainty
+  23.11  Recovery action - retry, fallback, restart, rollback, restoration, preserved newer data, verification evidence
+  23.12  Irreversible effect - external commitment, affected resource, acknowledgment, recovery limit, compensation status
+
+24  Halo observing the product and itself
+
+  24.01  Halo instance - host artifact, build, configuration, process, session, parent instance, observation depth
+  24.02  Subject - product, library, compiler, linker, adapter, probe, kernel, storage engine, query, viewport, agent
+  24.03  Observation roles - subject, observer, producer, recorder, owner, consumer, accounting scope, authority
+  24.04  Observation position - inside product, companion process, outside supervisor, external hardware, simulated observer
+  24.05  Observation of observation - parent event DID, observing FPID, new event DID, source stream, depth, excluded effects
+  24.06  Observer boundary - root experiment, allowed depth, event origin, self-event filter, suppression count, stop reason
+  24.07  Observer resources - threads, allocations, capture buffers, dropped events, disk operations, CPU time, scheduling delay
+  24.08  Observer validity - expected behavior, observed distortion, control run, overhead, confidence, instrument validity
+  24.09  Adapter capability - kind, version, supported targets, evidence granularity, unsupported data, health, fixture results
+  24.10  Adapter translation - native record, adapter revision, normalized fields, original payload, units, loss, ambiguity
+  24.11  Daemon state - startup, project attachment, watches, pending work, scheduling, restart, shutdown, recovery
+  24.12  Build loop - edit batch, debounce, invalidation, dependency cut, scheduled action, cancellation, stale result
+  24.13  Continuity - draft, candidate, first viable version, accepted version, retained recovery set, active product
+  24.14  Activation - viability result, state compatibility, safe point, migration, replacement, verification, reversion
+  24.15  Pre-build observation - incomplete source DID, partial semantics, provided behavior, simulated dependency, first real replacement
+
+25  Halo storage, indexes and views
+
+  25.01  Record family - type identity, version, names, typed fields, semantics, nullability, units, cardinality
+  25.02  Field occurrence - parent record DID, field path, element index, bit or byte slice, value DID, evidence override
+  25.03  Capture ring - producer, capacity, reservation, write sequence, publish sequence, reader cursor, overwrite or loss
+  25.04  Buffer - immutable sealed buffer DID, owner, address alias, capacity, used bytes, padding, alignment, lifetime
+  25.05  Initial analytical layout - uncompressed Arrow-compatible column buffers, 64-byte alignment, typed element width, row count
+  25.06  Column - logical type, physical type, validity bitmap, offset vector, value buffer, children, dictionary reference
+  25.07  Batch - schema, columns, record count, producer sequence ranges, time range, seal time, integrity check
+  25.08  Borrowed data - backing owner, slice, lease, pin, reference count, lifetime, copy reason, invalidation
+  25.09  Identity index - immutable ID, record family, batch, row, field, revision lineage, compact local reference
+  25.10  Relationship index - source and target IDs, relation type, forward and reverse adjacency, evidence filter
+  25.11  Alias index - ID to location, location to IDs, domain, address range, time range, generation, unresolved intervals
+  25.12  Time index - clock domain, sequence, event time, validity, watermark, pending gaps, published position
+  25.13  History segment - sealed batches, retention class, storage location, reader pins, expiry, recovery checkpoint
+  25.14  Incremental update - DBSP logical step, input revision, weighted insertion or retraction, changed rows, output delta
+  25.15  Maintained view - query revision, dependencies, prior state, new state, comparison with full recomputation
+  25.16  Analytical query - DataFusion source snapshot, logical and physical plans, partitions, filters, result DIDs, latency
+  25.17  Subscription - observer, selection, initial snapshot, cursor, delivery frequency, backlog, lag, missed updates
+  25.18  Viewport - selected IDs, focus, bookmark, filters, frozen time, live position, visible evidence, uncertainty
+  25.19  Resource accounting for Halo - records per second, bytes per event, batch fill time, index growth, copy volume, retention cost
+  25.20  Capacity boundary - subject, limit, unit, current use, peak, failure mode, affected interval, recovery point
+
+26  Feedback, agency and control
+
+  26.01  Desired outcome - human intent, property, target value, allowed range, priority, decision owner
+  26.02  Feedback episode - episode DID, parent episode, baseline, trigger event, affected FPIDs and DIDs, iteration
+  26.03  Measurement - signal, observation window, measurement method, measured state, confidence, delay
+  26.04  Comparison criterion - expected state, observed state, difference, threshold, direction, tolerance, persistence
+  26.05  Backward trace - symptom DID, contributing FPIDs, data dependencies, binary ranges, source alternatives, evidence gaps
+  26.06  Forward impact - proposed change, affected definitions, dependent builds, likely effects, verified effects
+  26.07  Decision - human, rule or model, controller version, visible inputs, selected action, recorded rationale, authority
+  26.08  Intervention - action FPID, target revision, precondition, changed inputs, scope, reversible checkpoint, result
+  26.09  Trial - baseline and candidate, identical stimulus reference, isolated state, external effect policy, output DIDs
+  26.10  Response - post-action observation, delay, change from baseline, unintended effect, causal confidence
+  26.11  Loop behavior - iteration history, gain, convergence, oscillation, divergence, stale observation, cumulative cost
+  26.12  Loop boundary - deduplication key, cooldown, iteration cap, cost budget, stop condition, manual override
+  26.13  Disposition - accept, reject, defer, revert, reason, new active revision, outcome linked to next observation
+  26.14  Self-trigger detection - causal ancestor IDs, probe-induced writes, duplicate trigger, recursive action, suppression reason
+
+27  Tests, delivery and long-lived state
+
+  27.01  Test definition - suite, property, fixture, input, expected outcome, tolerance, target versions, exclusions
+  27.02  Test execution - runner, environment, case, trial, result, captured evidence, flaky behavior, retry
+  27.03  Generated test - generator, seed, explored state, counterexample, minimized input, reproduction status
+  27.04  Formal result - specification, obligation, proof, countermodel, solver version, assumptions, confidence limits
+  27.05  Regression - reference outcome, new outcome, first failing revision, affected properties, reproduction
+  27.06  Delivery pipeline - workflow revision, trigger, job graph, runner, matrix, step, input, output, status
+  27.07  Package - manifest, contents, platform, metadata, digest, provenance attestation, compatibility, dependencies
+  27.08  Release - version, source revision, artifacts, distribution channel, approval, rollout cohort, retirement
+  27.09  Deployment - environment, installed image, configuration, feature flags, instance, activation, health, rollback
+  27.10  Persisted state - format, schema version, snapshot, compatibility range, migration, repair, restore test
+  27.11  Operational outcome - availability, error rate, latency objective, incident, affected versions, remediation
+  27.12  Data stewardship - scope, ownership, sensitivity, permitted uses, collection consent, redaction, retention, deletion
+  27.13  Export - selection, provenance, destination, authorization, transformation, excluded fields, receipt
+  27.14  Trust provenance - artifact origin, signer reference, integrity check, declared components, license, review, policy decision
+
+28  Native languages and foreign boundaries
+
+  28.01  Native language revision - dialect, implementation, extensions, translation modes, linkage rules, ABI version
+  28.02  C++ template - definition, parameters, specialization, instantiation, selected overload, emitted symbol
+  28.03  C++ object - base layout, virtual table, dispatch target, construction, destruction, exception unwinding
+  28.04  Rust translation - crate, feature, macro expansion, HIR, MIR, monomorphization, code generation unit
+  28.05  Ownership semantics - move, copy, borrow, lifetime, drop, region, alias constraint, unsafe boundary
+  28.06  Generic dispatch - type arguments, interface, trait, witness table, dictionary, specialization, actual callee
+  28.07  Native boundary - foreign declaration, calling convention, marshaling, representation change, ownership transfer
+  28.08  Dynamic extension - plugin identity, interface version, symbol resolution, load generation, callbacks, release
+  28.09  Nonlocal control - exception, signal, panic, stack unwind, cleanup, jump, landing site, error translation
+  28.10  Platform runtime - startup code, language runtime library, scheduler, allocator, system API, termination contract
+
+29  Interpreters, virtual machines and generated code
+
+  29.01  Interpreter instance - engine, implementation, language version, module space, options, runtime session
+  29.02  Bytecode - module, method, instruction offset, opcode, constant pool, operand stack, source map
+  29.03  Interpreter dispatch - frame, instruction pointer, stack changes, locals, global lookup, selected handler
+  29.04  Dynamic binding - receiver, object shape, property, lookup order, cache state, actual method, invalidation
+  29.05  Runtime object - stable object DID, type, generation, references, handles, identity hash, current aliases
+  29.06  Garbage collection - cycle, cause, roots, reachable set, moved objects, reclaimed space, pause, finalization
+  29.07  JIT compilation - trigger, method, feedback, tier, guards, specialization, emitted code, installed address range
+  29.08  Deoptimization - failed assumption, invalidated code, reconstructed frames, fallback tier, resumed state
+  29.09  Generated code - source data, generator FPID, generated bytes, evaluation environment, first execution, retirement
+  29.10  Self-modifying code - writer FPID, original bytes, new revision, modified range, publish point, subsequent fetch
+  29.11  Managed runtime - JVM class loader, .NET assembly context, runtime metadata, verification, reflection, exception
+  29.12  Script session - module cache, REPL submission, notebook cell, execution order, captured variables, stale output
+  29.13  WebAssembly instance - module, import, export, table, memory, global, function index, host call, trap
+  29.14  Emulation - guest instruction, emulation mode, translation block, host code, state mapping, unsupported behavior
+
+30  Functional, declarative and symbolic computation
+
+  30.01  Closure - function, captured environment, binding time, free variables, argument binding, application
+  30.02  Lazy value - suspended expression, demand site, evaluation, sharing, memoization, invalidation, exception
+  30.03  Algebraic structure - constructor, variant, pattern match, selected branch, destructured values, exhaustiveness
+  30.04  Continuation - capture, environment, handler, suspension, invocation, transfer of control, resumption
+  30.05  Logic program - fact, rule, goal, substitution, unification, choice point, failure, backtracking, answer
+  30.06  Constraint system - variable domain, constraint, propagation, feasible set, contradiction, satisfying assignment
+  30.07  Optimization model - objective, constraints, candidate, bound, iteration, solution quality, termination
+  30.08  Proof system - axiom, theorem, term, tactic, proof step, checker, trusted assumptions
+  30.09  Rewrite system - expression graph, rule, matched subterm, substitution, reduction order, normal form
+  30.10  Reactive computation - signal, event, dependency, propagation, invalidation, cycle, fixed point
+  30.11  State machine - state, transition table, trigger, guard, action, prior and next state, timeout
+  30.12  Visual program - node, port, wire, position, parameter, graph revision, firing order, payload
+  30.13  Spreadsheet - workbook, cell, formula, reference, dependency, cached value, recalculation, error
+  30.14  Configuration as code - declaration, overlay, merge rule, effective setting, desired state, observed drift
+  30.15  Domain-specific language - grammar, host binding, expansion, generated plan, runtime effects, source correspondence
+
+31  Databases, stored programs and dataflow
+
+  31.01  Data model - catalog, schema, table, column, document, graph, index, constraint, view, version
+  31.02  Record change - row or document DID, key, prior revision, new revision, transaction, changed fields
+  31.03  Query definition - query text, bindings, parameter types, resolved objects, expression tree, result schema
+  31.04  Query execution - logical plan, physical operators, estimates, actual rows, join keys, spills, timing
+  31.05  Stored behavior - procedure, function, trigger, event, policy, generated field, dependency, resulting writes
+  31.06  Transaction - snapshot, isolation, reads, writes, locks, conflicts, commit or abort, visibility order
+  31.07  Storage engine - page, segment, log sequence, cache, checkpoint, compaction, replication, recovery
+  31.08  Lineage - source dataset, transformation, input and output fields, filter reason, aggregate contributors
+  31.09  Stream processing - partition, offset, window, event time, watermark, late arrival, retraction, checkpoint
+  31.10  Pipeline execution - operator graph, task placement, batch, shuffle, retries, progress, sink acknowledgment
+  31.11  Persistent service - connection, pool, session, request, consistency, response, stale read, state migration
+
+32  Distributed, virtualized and remote execution
+
+  32.01  Virtual machine - guest image, hypervisor, virtual CPU, device, snapshot, migration, guest and host clocks
+  32.02  Container - image digest, layers, mounts, namespace, limits, process tree, writable changes, lifecycle
+  32.03  Orchestrator - desired state, scheduler placement, service discovery, health, replica count, restart, convergence
+  32.04  Service instance - service, version, region, deployment, endpoint, capacity, instance lifetime
+  32.05  Remote invocation - trace, span, parent, linked requests, protocol, request and response IDs, deadline, status
+  32.06  Message delivery - producer, queue, partition, offset, consumer, retry, deduplication, acknowledgment, expiry
+  32.07  Distributed workflow - step, prior completion, retry, compensation, durable state, terminal outcome
+  32.08  Replica - node, partition, version vector, logical clock, divergent history, reconciliation, convergence
+  32.09  Consensus - participant, term, proposal, quorum, log entry, decision, applied state, leader change
+  32.10  Network condition - delay, partition, packet loss, reachable peers, connection reset, retry storm, recovery
+  32.11  Serverless execution - trigger, deployment, environment reuse, cold start, invocation, resource budget, billed duration
+  32.12  Distributed computation - rank, shard, work unit, collective, synchronization, communication volume, straggler
+  32.13  Chain execution - ledger, block, transaction, contract revision, virtual machine, state root, resource cost, finality
+
+33  Web, desktop, mobile, games and media
+
+  33.01  Web delivery - resource URL reference, version, cache state, response metadata, bundle chunk, source map
+  33.02  Browser context - page, frame, document, worker, origin, navigation, lifecycle, local state
+  33.03  Page structure - DOM node, attribute, style rule, computed style, layout box, paint command, changed region
+  33.04  Event loop - input, listener, dispatch, task, microtask, callback, frame deadline, backlog
+  33.05  UI framework - component, properties, local state, binding, lifecycle, recomputation, invalidation
+  33.06  Desktop environment - window, event route, focus, scaling, accessibility object, input method, clipboard event
+  33.07  Mobile runtime - package, activity or scene, lifecycle, permissions, sensor, connectivity, power state
+  33.08  Display pipeline - surface, layer, draw submission, composition, display refresh, dropped frame, input-to-photon time
+  33.09  Game simulation - world, entity, component, system, tick, input, physics step, collision, rollback
+  33.10  Asset - original file, conversion recipe, cooked version, dependency, streaming state, loaded resource
+  33.11  Audio - sample rate, channel, sample range, processing graph, buffer deadline, latency, underrun
+  33.12  Video - frame, timestamp, codec, reference frames, transformation, decoded pixels, presentation, synchronization
+  33.13  Human-visible output - glyph, pixel, color space, animation state, haptic event, audio sample, source contributor
+
+34  Accelerators, graphics and parallel numerical work
+
+  34.01  Accelerator context - device, driver, runtime, compute unit, capability, context, isolation domain
+  34.02  Device program - kernel or shader source, intermediate representation, device image, specialization, host launch site
+  34.03  Work submission - queue, command buffer, launch, grid, workgroup, thread, lane, execution interval
+  34.04  Device synchronization - event, stream dependency, barrier, fence, completion, host wait, visibility
+  34.05  Device memory - allocation, heap, shared or local storage, address domain, residency, migration, transfer
+  34.06  Accelerator profile - occupancy, active lanes, divergence, register pressure, stalls, bandwidth, utilization
+  34.07  Graphics pipeline - pass, shader stage, descriptor, texture, vertex, primitive, fragment, render target
+  34.08  Pixel provenance - frame, sample, primitive, depth, blending, shader invocation, contributing resources
+  34.09  Tensor - shape, axes, stride, element type, precision, quantization, layout, sparse representation, shard
+  34.10  Numerical operation - kernel, operands, output, rounding, reduction order, error bound, convergence, reproducibility
+  34.11  Parallel decomposition - tile, vector lane, partition, communication, reduction tree, dependency, imbalance
+  34.12  Specialized processor - DSP or NPU program, graph partition, fused operation, device placement, fallback
+
+35  Learned models, stochastic programs and agents
+
+  35.01  Learning artifact - architecture, model revision, parameter set, checkpoint, tokenizer, adapter, provenance
+  35.02  Training input - dataset revision, example, label, consent, split, transformation, sampling weight, batch
+  35.03  Training step - forward operation, loss, gradient, optimizer state, parameter update, precision, checkpoint
+  35.04  Model execution - request, model revision, input reference, graph, operator, batch, placement, output
+  35.05  Inference state - token index, context selection, activation reference, attention cache block, eviction, reuse
+  35.06  Stochastic choice - distribution, parameters, generator version, seed or state reference, draw, selected outcome
+  35.07  Token generation - input segments, tokenization, decoding policy, output token, text span, stopping condition, latency
+  35.08  Agent session - actor, task, permitted context, model version, available tools, budget, parent task
+  35.09  Agent action - request, tool, parameters by reference, authorization, result, side effects, generated revision
+  35.10  Evaluation evidence - test set, rubric, expected behavior, score, reviewer, uncertainty, failure example
+  35.11  Model feedback - user correction, reward, evaluation, training or prompt change, resulting model revision
+  35.12  Attribution limit - candidate influences, measured sensitivity, unobservable internals, unsupported causal claims
+
+36  Firmware, kernels, embedded and real-time systems
+
+  36.01  Boot chain - firmware image, boot stage, configuration, selected image, reset vector, handoff
+  36.02  Bare-metal layout - ROM, flash, RAM, address map, vector table, stack, linker placement, initialization
+  36.03  Kernel component - kernel revision, module, driver, system interface, callback, device binding, lifecycle
+  36.04  Peripheral state - device register, access width, bit fields, reset value, sampled state, read or write effect
+  36.05  Bus transaction - bus, endpoint, address, direction, payload, timing, arbitration, error
+  36.06  DMA transfer - device, descriptor, buffer aliases, coherency state, completion interrupt, transferred extent
+  36.07  Real-time task - period, release, priority, budget, deadline, actual completion, missed deadline, jitter
+  36.08  Control cycle - sample, setpoint, measurement, error, controller state, command, plant response, delay
+  36.09  Industrial program - ladder rung, function block, input image, scan cycle, output image, timer, counter
+  36.10  Physical coupling - sensor, actuator, calibration, coordinate frame, unit, sampling interval, saturation
+  36.11  Embedded lifetime - reset source, watchdog, sleep, wake, battery, retained state, update, recovery partition
+
+37  Historical, physical and unconventional programming
+
+  37.01  Manuscript - page, notation, line, physical mark, reading order, attribution, transcription, uncertainty
+  37.02  Historical medium - card deck, tape, drum, ROM, punched position, track, record order, damage, recovery
+  37.03  Manual configuration - switch, wire, plugboard, mechanical setting, operator step, machine state
+  37.04  Historical machine - word representation, instruction repertoire, timing, undocumented behavior, reconstruction
+  37.05  Microcode - control store, microinstruction, field, sequencer, machine revision, architectural effect
+  37.06  Hardware description - entity, module, port, process, behavior, elaboration, synthesis, netlist, bitstream
+  37.07  Circuit - gate, wire, register, connection, clock domain, edge, timing path, propagation delay
+  37.08  Signal history - channel, sample, waveform, state transition, unknown level, high impedance, physical unit
+  37.09  Analog computation - component, coupling, continuous state, equation, boundary conditions, noise, calibration
+  37.10  Hybrid simulation - discrete event, continuous model, solver, time step, approximation error, synchronization
+  37.11  Quantum computation - circuit, qubit, gate, preparation, logical to device mapping, measurement basis, outcome, shots
+  37.12  Experimental substrate - physical configuration, encoding rule, stimulus, transformation, measured response, uncertainty
+  37.13  Unknown future model - original representation, platform description, identity domain, observations, provisional semantics
+
+38  Incomplete knowledge and future extensions
+
+  38.01  Evidence survival - original, copy, reconstruction, independent report, damaged fragment, absent source, unknown author
+  38.02  Unknown semantics - uninterpreted unit, competing decoders, known effects, unanswered questions, test evidence
+  38.03  Equivalence claim - scope, observational boundary, compared programs, input domain, tolerance, counterexample
+  38.04  Unsupported capability - adapter version, unavailable operation, reason, affected fields, fallback resolution
+  38.05  Identity preservation - old ID, new interpretation DID, retained raw evidence, mapping version, conflicting claims
+  38.06  Format evolution - old and new type versions, field meanings, added or removed fields, compatibility, conversion loss
+  38.07  Discovery - previously unknown kind, source namespace, raw payload, provisional field map, validation fixture
+  38.08  Coverage boundary - known domain, supported subset, untested cases, missing evidence, intentionally excluded detail
+  38.09  Conformance fixture - known input and expected relations, negative cases, observed result, unsupported assertions, adapter revision
+
+39  Hello World - example identities and observations
+
+  39.01  Example scope - hello-world/main.c, Windows x86-64, one fixed source snapshot, one captured product output, separate compiler inspection
+  39.02  Local identifier scope - S for source, O and P for output streams, F for definitions, R for runs, D for values, I for inspection artifacts, B for binaries
+  39.03  DID S - SHA-256 5e9cfcaab0cfbff1f6c3584d6e4d51a32cecc76dec1b1ff3e5af0cb37967b9f7, 101 ASCII bytes, 6 line feeds
+  39.04  DID O - 24 stdout bytes from one direct product launch, exit status 0, empty stderr
+  39.05  Byte coordinates - S and O suffixes are zero-based offsets, source line and column start at one, links to output are derived from C semantics and observed bytes
+  39.06  FPID F1 - integer addition at S079, left operand S077, right operand S081, result D1
+  39.07  DID D1 - integer 2, derived from F1, no independent runtime storage established
+  39.08  FPID F2 - decimal formatting at S070 and S071, input D1, output O021
+  39.09  Numeric conversion - D1 is an integer, O021 is the resulting character with byte value 0x32
+  39.10  Literal occurrences - S063 and S066 correspond to O014 and O017, separate from the operands of F1
+  39.11  FPID F3 - logical newline from S072 and S073, observed Windows output bytes O022 and O023
+  39.12  DID I1 - separate Clang 22.1.8 C17 inspection at optimization level 0, LLVM IR argument already constant 2
+  39.13  DID I2 - inspection object built from I1, integer 2 encoded as an immediate argument
+  39.14  Unresolved links - original linked build to inspection IR, exact folding step, runtime instruction trace, physical page aliases
+  39.15  DID B1 - direct product image, SHA-256 3624bfe8da65ee18bb7b3f8a36ea4fd925b1ca24d39324ce74cba27c75e716e5
+  39.16  DID B2 - Rust Halo host image, SHA-256 7d12d57b07c35f85edcb9b199e61c9f79525a3fa8557241bab705c891b622708
+  39.17  FPID R1 - direct launch of B1, outside reader received O, Windows charged this process 24 write bytes
+  39.18  FPID R2 - separate launch of B2 including compilation and child execution, Windows charged the host process zero write bytes
+  39.19  DID P - separate output occurrence from R2, same 24 bytes as O, observed by the outside reader
+  39.20  Attribution boundary - R1 and R2 have distinct process lifetimes, no measurement of individual child write events inside R2
+
+40  Hello World - source byte occurrences and derived roles
+
+  40.001  S000  # - hex 23, U+0023, line 1 column 1, directive marker
+  40.002  S001  i - hex 69, U+0069, line 1 column 2, include directive
+  40.003  S002  n - hex 6E, U+006E, line 1 column 3, include directive
+  40.004  S003  c - hex 63, U+0063, line 1 column 4, include directive
+  40.005  S004  l - hex 6C, U+006C, line 1 column 5, include directive
+  40.006  S005  u - hex 75, U+0075, line 1 column 6, include directive
+  40.007  S006  d - hex 64, U+0064, line 1 column 7, include directive
+  40.008  S007  e - hex 65, U+0065, line 1 column 8, include directive
+  40.009  S008  SPACE - hex 20, U+0020, line 1 column 9, separator space
+  40.010  S009  < - hex 3C, U+003C, line 1 column 10, system header name
+  40.011  S010  s - hex 73, U+0073, line 1 column 11, system header name
+  40.012  S011  t - hex 74, U+0074, line 1 column 12, system header name
+  40.013  S012  d - hex 64, U+0064, line 1 column 13, system header name
+  40.014  S013  i - hex 69, U+0069, line 1 column 14, system header name
+  40.015  S014  o - hex 6F, U+006F, line 1 column 15, system header name
+  40.016  S015  . - hex 2E, U+002E, line 1 column 16, system header name
+  40.017  S016  h - hex 68, U+0068, line 1 column 17, system header name
+  40.018  S017  > - hex 3E, U+003E, line 1 column 18, system header name
+  40.019  S018  LF - hex 0A, U+000A, line 1 column 19, line ending
+  40.020  S019  LF - hex 0A, U+000A, line 2 column 1, line ending
+  40.021  S020  i - hex 69, U+0069, line 3 column 1, return type
+  40.022  S021  n - hex 6E, U+006E, line 3 column 2, return type
+  40.023  S022  t - hex 74, U+0074, line 3 column 3, return type
+  40.024  S023  SPACE - hex 20, U+0020, line 3 column 4, separator space
+  40.025  S024  m - hex 6D, U+006D, line 3 column 5, entry function name
+  40.026  S025  a - hex 61, U+0061, line 3 column 6, entry function name
+  40.027  S026  i - hex 69, U+0069, line 3 column 7, entry function name
+  40.028  S027  n - hex 6E, U+006E, line 3 column 8, entry function name
+  40.029  S028  ( - hex 28, U+0028, line 3 column 9, parameter list open
+  40.030  S029  v - hex 76, U+0076, line 3 column 10, no parameters
+  40.031  S030  o - hex 6F, U+006F, line 3 column 11, no parameters
+  40.032  S031  i - hex 69, U+0069, line 3 column 12, no parameters
+  40.033  S032  d - hex 64, U+0064, line 3 column 13, no parameters
+  40.034  S033  ) - hex 29, U+0029, line 3 column 14, parameter list close
+  40.035  S034  SPACE - hex 20, U+0020, line 3 column 15, separator space
+  40.036  S035  { - hex 7B, U+007B, line 3 column 16, body open
+  40.037  S036  LF - hex 0A, U+000A, line 3 column 17, line ending
+  40.038  S037  SPACE - hex 20, U+0020, line 4 column 1, indentation
+  40.039  S038  SPACE - hex 20, U+0020, line 4 column 2, indentation
+  40.040  S039  SPACE - hex 20, U+0020, line 4 column 3, indentation
+  40.041  S040  SPACE - hex 20, U+0020, line 4 column 4, indentation
+  40.042  S041  p - hex 70, U+0070, line 4 column 5, called function
+  40.043  S042  r - hex 72, U+0072, line 4 column 6, called function
+  40.044  S043  i - hex 69, U+0069, line 4 column 7, called function
+  40.045  S044  n - hex 6E, U+006E, line 4 column 8, called function
+  40.046  S045  t - hex 74, U+0074, line 4 column 9, called function
+  40.047  S046  f - hex 66, U+0066, line 4 column 10, called function
+  40.048  S047  ( - hex 28, U+0028, line 4 column 11, call open
+  40.049  S048  " - hex 22, U+0022, line 4 column 12, string open
+  40.050  S049  H - hex 48, U+0048, line 4 column 13, literal output text, O000
+  40.051  S050  e - hex 65, U+0065, line 4 column 14, literal output text, O001
+  40.052  S051  l - hex 6C, U+006C, line 4 column 15, literal output text, O002
+  40.053  S052  l - hex 6C, U+006C, line 4 column 16, literal output text, O003
+  40.054  S053  o - hex 6F, U+006F, line 4 column 17, literal output text, O004
+  40.055  S054  SPACE - hex 20, U+0020, line 4 column 18, literal output text, O005
+  40.056  S055  W - hex 57, U+0057, line 4 column 19, literal output text, O006
+  40.057  S056  o - hex 6F, U+006F, line 4 column 20, literal output text, O007
+  40.058  S057  r - hex 72, U+0072, line 4 column 21, literal output text, O008
+  40.059  S058  l - hex 6C, U+006C, line 4 column 22, literal output text, O009
+  40.060  S059  d - hex 64, U+0064, line 4 column 23, literal output text, O010
+  40.061  S060  SPACE - hex 20, U+0020, line 4 column 24, literal output text, O011
+  40.062  S061  ! - hex 21, U+0021, line 4 column 25, literal output text, O012
+  40.063  S062  SPACE - hex 20, U+0020, line 4 column 26, literal output text, O013
+  40.064  S063  1 - hex 31, U+0031, line 4 column 27, literal output text, O014
+  40.065  S064  + - hex 2B, U+002B, line 4 column 28, literal output text, O015
+  40.066  S065  SPACE - hex 20, U+0020, line 4 column 29, literal output text, O016
+  40.067  S066  1 - hex 31, U+0031, line 4 column 30, literal output text, O017
+  40.068  S067  SPACE - hex 20, U+0020, line 4 column 31, literal output text, O018
+  40.069  S068  = - hex 3D, U+003D, line 4 column 32, literal output text, O019
+  40.070  S069  SPACE - hex 20, U+0020, line 4 column 33, literal output text, O020
+  40.071  S070  % - hex 25, U+0025, line 4 column 34, decimal placeholder, O021 format
+  40.072  S071  d - hex 64, U+0064, line 4 column 35, decimal placeholder, O021 format
+  40.073  S072  backslash - hex 5C, U+005C, line 4 column 36, newline escape, O022 and O023
+  40.074  S073  n - hex 6E, U+006E, line 4 column 37, newline escape, O022 and O023
+  40.075  S074  " - hex 22, U+0022, line 4 column 38, string close
+  40.076  S075  , - hex 2C, U+002C, line 4 column 39, argument separator
+  40.077  S076  SPACE - hex 20, U+0020, line 4 column 40, separator space
+  40.078  S077  1 - hex 31, U+0031, line 4 column 41, left integer operand, O021 value
+  40.079  S078  SPACE - hex 20, U+0020, line 4 column 42, separator space
+  40.080  S079  + - hex 2B, U+002B, line 4 column 43, integer addition, O021 value
+  40.081  S080  SPACE - hex 20, U+0020, line 4 column 44, separator space
+  40.082  S081  1 - hex 31, U+0031, line 4 column 45, right integer operand, O021 value
+  40.083  S082  ) - hex 29, U+0029, line 4 column 46, call close
+  40.084  S083  ; - hex 3B, U+003B, line 4 column 47, statement end
+  40.085  S084  LF - hex 0A, U+000A, line 4 column 48, line ending
+  40.086  S085  SPACE - hex 20, U+0020, line 5 column 1, indentation
+  40.087  S086  SPACE - hex 20, U+0020, line 5 column 2, indentation
+  40.088  S087  SPACE - hex 20, U+0020, line 5 column 3, indentation
+  40.089  S088  SPACE - hex 20, U+0020, line 5 column 4, indentation
+  40.090  S089  r - hex 72, U+0072, line 5 column 5, return keyword
+  40.091  S090  e - hex 65, U+0065, line 5 column 6, return keyword
+  40.092  S091  t - hex 74, U+0074, line 5 column 7, return keyword
+  40.093  S092  u - hex 75, U+0075, line 5 column 8, return keyword
+  40.094  S093  r - hex 72, U+0072, line 5 column 9, return keyword
+  40.095  S094  n - hex 6E, U+006E, line 5 column 10, return keyword
+  40.096  S095  SPACE - hex 20, U+0020, line 5 column 11, separator space
+  40.097  S096  0 - hex 30, U+0030, line 5 column 12, return value, exit status 0
+  40.098  S097  ; - hex 3B, U+003B, line 5 column 13, statement end
+  40.099  S098  LF - hex 0A, U+000A, line 5 column 14, line ending
+  40.100  S099  } - hex 7D, U+007D, line 6 column 1, body close
+  40.101  S100  LF - hex 0A, U+000A, line 6 column 2, line ending
+
+41  Hello World - observed output bytes and derived source origins
+
+  41.01  O000  H - hex 48, literal text, S049
+  41.02  O001  e - hex 65, literal text, S050
+  41.03  O002  l - hex 6C, literal text, S051
+  41.04  O003  l - hex 6C, literal text, S052
+  41.05  O004  o - hex 6F, literal text, S053
+  41.06  O005  SPACE - hex 20, literal text, S054
+  41.07  O006  W - hex 57, literal text, S055
+  41.08  O007  o - hex 6F, literal text, S056
+  41.09  O008  r - hex 72, literal text, S057
+  41.10  O009  l - hex 6C, literal text, S058
+  41.11  O010  d - hex 64, literal text, S059
+  41.12  O011  SPACE - hex 20, literal text, S060
+  41.13  O012  ! - hex 21, literal text, S061
+  41.14  O013  SPACE - hex 20, literal text, S062
+  41.15  O014  1 - hex 31, literal text, S063
+  41.16  O015  + - hex 2B, literal text, S064
+  41.17  O016  SPACE - hex 20, literal text, S065
+  41.18  O017  1 - hex 31, literal text, S066
+  41.19  O018  SPACE - hex 20, literal text, S067
+  41.20  O019  = - hex 3D, literal text, S068
+  41.21  O020  SPACE - hex 20, literal text, S069
+  41.22  O021  2 - hex 32, formatted decimal result, F2 from S070 and S071 using F1 at S077 through S081
+  41.23  O022  CR - hex 0D, part of Windows CR LF sequence, F3 from S072 and S073
+  41.24  O023  LF - hex 0A, part of Windows CR LF sequence, F3 from S072 and S073

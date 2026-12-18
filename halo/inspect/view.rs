@@ -1,13 +1,14 @@
 //! One textual projection for both a pipe and the interactive terminal. Treat
 //! names, source, tools and diagnostics as data, including terminal escapes.
 use super::Feed;
-use halo_core::{Id, Kind, Pool, Query, Record};
+use halo_core::{Frozen, Id, Kind, Pool, Query, Record};
 use std::{fmt::Write, sync::atomic::Ordering};
 
 pub(super) const HELP: &[&str] = &[
     "Filter   kind=file head    type=c    name=main.c    \"two words\"",
     "         rel=input    from=7    to=8    scope=3    body=1",
-    "         op=mov    after=8 at=24    evidence=derived    series=5",
+    "         op=mov    source=main.c:4    after=8 at=24    series=5",
+    "         evidence=derived    type=member",
     "Kinds    directory file removed gap build action diagnostic",
     "         ir object image section symbol type field line",
     "         operation instruction link data series sample",
@@ -31,47 +32,84 @@ pub(super) fn clean(text: &str) -> String {
     out
 }
 
+pub(super) fn noun(n: usize, one: &'static str, many: &'static str) -> &'static str {
+    if n == 1 { one } else { many }
+}
+
 pub(super) fn summary(feed: &Feed, p: &Pool) -> String {
     let s = p.stats();
     let gaps = p.count(&Query {
         kind: Some(Kind::Gap),
         ..Query::default()
     });
+    let lost = feed.lost.load(Ordering::Relaxed);
+    let retries = feed.retries.load(Ordering::Relaxed);
     format!(
-        "{} records   {} files   {} B shared   {} gaps   {} unresolved paths   {} excluded   {} lost hints   {} read retries",
+        "{} {}   {} {}   {} B shared   {gaps} {}   {} unresolved {}   {} excluded   {lost} lost {}   {retries} read {}",
         s.records,
+        noun(s.records as usize, "record", "records"),
         s.files,
+        noun(s.files, "file", "files"),
         s.unique_bytes,
-        gaps,
+        noun(gaps, "gap", "gaps"),
         s.path_gaps,
+        noun(s.path_gaps, "path", "paths"),
         feed.excluded.load(Ordering::Relaxed),
-        feed.lost.load(Ordering::Relaxed),
-        feed.retries.load(Ordering::Relaxed)
+        noun(lost, "hint", "hints"),
+        noun(retries, "retry", "retries")
     )
 }
 
 // Mnemonics are interned. Only the visible rows need operand strings.
 pub(super) fn assembly(p: &Pool, row: Record<'_>, address: u64) -> String {
+    let body = p.bytes(row.id);
+    let mut split = [0; 15];
+    let code = encoding(
+        body.as_ref().and_then(|b| b.contiguous()),
+        body.iter().flat_map(|b| b.chunks().flatten()),
+        &mut split,
+    );
+    decode(row, address, code)
+}
+
+fn encoding<'a>(
+    direct: Option<&'a [u8]>,
+    parts: impl Iterator<Item = &'a u8>,
+    scratch: &'a mut [u8; 15],
+) -> &'a [u8] {
+    if let Some(data) = direct {
+        return &data[..data.len().min(15)];
+    }
+    let mut len = 0;
+    for (dst, byte) in scratch.iter_mut().zip(parts) {
+        *dst = *byte;
+        len += 1;
+    }
+    &scratch[..len]
+}
+
+fn decode(row: Record<'_>, address: u64, raw: &[u8]) -> String {
     use iced_x86::{Decoder, DecoderOptions, FastFormatter};
     thread_local! { static FORMAT: std::cell::RefCell<FastFormatter> = std::cell::RefCell::new(FastFormatter::new()); }
-    let Some(body) = p.bytes(row.id) else {
+    if raw.is_empty() || row.range.is_some_and(|r| r.len > 15) {
         return clean(row.name);
-    };
-    let mut raw = [0u8; 15];
-    if body.len() > raw.len() {
-        return clean(row.name);
-    }
-    for (dest, b) in raw.iter_mut().zip(body.chunks().flatten()) {
-        *dest = *b;
     }
     let bits = if row.ty == "x86_64" { 64 } else { 32 };
-    let insn = Decoder::with_ip(bits, &raw[..body.len()], address, DecoderOptions::NONE).decode();
+    let insn = Decoder::with_ip(bits, raw, address, DecoderOptions::NONE).decode();
     let mut text = String::new();
     FORMAT.with_borrow_mut(|f| f.format(&insn, &mut text));
     text
 }
 
 pub(super) fn subject(p: &Pool, row: Record<'_>) -> String {
+    title(row, p.location(row.id), |address| assembly(p, row, address))
+}
+
+fn title(
+    row: Record<'_>,
+    location: Option<(Id, u64)>,
+    operands: impl FnOnce(u64) -> String,
+) -> String {
     if let Some(link) = row.link {
         let mut text = format!(
             "#{} {} #{}  {}",
@@ -88,31 +126,56 @@ pub(super) fn subject(p: &Pool, row: Record<'_>) -> String {
     if let Some((_, value)) = row.sample {
         return format!("{}  {value:?}", clean(row.name));
     }
-    if let Some((space, address)) = p.location(row.id) {
-        return format!(
-            "#{}+{address:08x}  {}",
-            space.number(),
-            assembly(p, row, address)
-        );
+    if let Some((space, address)) = location {
+        return format!("#{}+{address:08x}  {}", space.number(), operands(address));
     }
     clean(row.name)
 }
 
 pub(super) fn stream(p: &Pool, id: Id) -> String {
     let r = p.get(id).unwrap();
+    if r.kind != Kind::Instruction {
+        return render(r, None, &[]);
+    }
+    let body = p.bytes(id).unwrap();
+    let mut split = [0; 15];
+    render(
+        r,
+        p.location(id),
+        encoding(body.contiguous(), body.chunks().flatten(), &mut split),
+    )
+}
+
+pub(super) fn frozen(p: &Frozen<'_>, r: Record<'_>) -> String {
+    if r.kind != Kind::Instruction {
+        return render(r, None, &[]);
+    }
+    let Some(body) = p.bytes(r.id) else {
+        return render(r, None, &[]);
+    };
+    let mut split = [0; 15];
+    render(
+        r,
+        p.location(r.id),
+        encoding(body.contiguous(), body.chunks().flatten(), &mut split),
+    )
+}
+
+fn render(r: Record<'_>, location: Option<(Id, u64)>, code: &[u8]) -> String {
+    let id = r.id;
     let mut line = format!(
         "#{:08}  {:>11} ns  {:<11}  {:<11}  {}",
         id.number(),
         r.nanos,
         r.kind.as_str(),
         clean(r.ty),
-        subject(p, r)
+        title(r, location, |addr| decode(r, addr, code))
     );
     if let Some(span) = r.range {
         let _ = write!(line, "  {} B  body={}", span.len, span.body);
         if r.kind == Kind::Instruction {
             line.push_str("  ");
-            for b in p.bytes(id).unwrap().chunks().flatten() {
+            for b in code {
                 let _ = write!(line, " {b:08b}");
             }
         }
@@ -145,8 +208,8 @@ pub(super) fn describe(p: &Pool, id: Id, offset: usize, width: usize) -> Vec<Str
         if let Some(byte) = b.byte(pos) {
             let preview = b
                 .slice(pos..n.min(pos.saturating_add(width.clamp(1, 256))))
-                .unwrap()
-                .to_vec();
+                .unwrap();
+            let preview = preview.as_slice();
             lines.push(format!("+{pos:<7}  0x{byte:02x}   {byte:08b}   {byte}"));
             let mut hex = String::new();
             for v in preview.iter().take(16) {

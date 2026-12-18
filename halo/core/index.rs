@@ -13,6 +13,11 @@ pub(super) struct Index {
 
 impl Index {
     #[inline]
+    pub fn len(&self) -> usize {
+        self.run.len() + self.tail.as_ref().map_or(0, |v| v.len() as usize)
+    }
+
+    #[inline]
     pub fn push(&mut self, n: u32) {
         if self.run.end == 0 {
             self.run = n - 1..n;
@@ -96,6 +101,22 @@ impl<'a> Source<'a> {
         }
     }
 
+    // A consecutive intersection needs no per-row predicate or bitmap walk.
+    pub fn dense(&self) -> Option<Range<u32>> {
+        if self.len == 0 {
+            return Some(0..0);
+        }
+        if self.tail.is_some() {
+            return None;
+        }
+        if let Some(&first) = self.slice.first() {
+            let end = *self.slice.last()?;
+            return ((end - first) as usize + 1 == self.len).then_some(first - 1..end);
+        }
+        Some(self.run.clone())
+    }
+
+    #[inline(always)]
     pub fn ids(self) -> impl DoubleEndedIterator<Item = u32> + 'a {
         self.run
             .map(|i| i + 1)

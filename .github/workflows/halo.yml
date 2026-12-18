@@ -65,6 +65,16 @@ jobs:
         run: |
           cargo test --locked --test core_cli -- --ignored --exact clang_live_header_failure_recovery_and_no_launch | tee core-test.txt
           grep -F '1 passed' core-test.txt
+      - name: Check a borrowed Core image from optimized C
+        run: |
+          cargo clippy --locked --features c-abi --example halo_abi -- -D warnings
+          cargo test --locked --test core_cli -- --ignored --exact sealed_compiler_inspection_survives_reopen
+          venv="$RUNNER_TEMP/halo-zig"
+          python3 -m venv "$venv"
+          "$venv/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r halo/abi/tools.txt
+          zig=("$venv"/lib/python*/site-packages/ziglang)
+          export PATH="$venv/bin:${zig[0]}:$PATH"
+          bash halo/abi/check.sh
       - name: Exercise host build tools through Halo
         run: |
           cargo build --locked

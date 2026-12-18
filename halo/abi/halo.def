@@ -1,0 +1,7 @@
+LIBRARY halo_abi.dll
+EXPORTS
+    halo_open
+    halo_close
+    halo_row
+    halo_chunk
+    halo_measure

@@ -10,6 +10,7 @@ pub const BLOCK: usize = 64 * 1024;
 /// The borrow keeps the original bytes unchanged until equality is checked.
 pub struct Prepared<'a> {
     pub(super) raw: &'a [u8],
+    allocation: Option<&'a Arc<Vec<u8>>>,
     hash: [u8; 32],
     keys: Vec<[u8; 32]>,
 }
@@ -30,15 +31,45 @@ impl<'a> Prepared<'a> {
         }
         Ok(Self {
             raw,
+            allocation: None,
             hash: digest.finalize().into(),
             keys,
         })
     }
+
+    /// Adopt the producer's immutable allocation if its blocks are new.
+    /// A partly shared input retains only the missing blocks, so a one-byte
+    /// suffix cannot pin a second copy of a large file.
+    pub fn shared(bytes: &'a Arc<Vec<u8>>) -> Result<Self> {
+        let mut input = Self::new(bytes)?;
+        if bytes.capacity() == bytes.len() {
+            input.allocation = Some(bytes);
+        }
+        Ok(input)
+    }
 }
 
-struct Body {
+#[derive(Clone)]
+enum Block {
+    Single(Arc<[u8]>),
+    Region(Arc<Vec<u8>>, u16),
+}
+
+impl AsRef<[u8]> for Block {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Single(buf) => buf,
+            Self::Region(buf, idx) => {
+                let start = usize::from(*idx) * BLOCK;
+                &buf[start..start.saturating_add(BLOCK).min(buf.len())]
+            }
+        }
+    }
+}
+
+pub(super) struct Body {
     hash: [u8; 32],
-    blocks: SmallVec<[Arc<[u8]>; 1]>,
+    blocks: SmallVec<[Block; 1]>,
     len: u32,
 }
 
@@ -95,7 +126,7 @@ impl Bytes {
             return None;
         }
         let i = self.start as usize + offset;
-        Some(self.body.blocks[i / BLOCK][i % BLOCK])
+        Some(self.body.blocks[i / BLOCK].as_ref()[i % BLOCK])
     }
 
     /// Bit zero is the least significant bit of byte zero.
@@ -112,10 +143,41 @@ impl Bytes {
             }
             let offset = pos % BLOCK;
             let n = (end - pos).min(BLOCK - offset);
-            let bytes = &self.body.blocks[pos / BLOCK][offset..offset + n];
+            let bytes = &self.body.blocks[pos / BLOCK].as_ref()[offset..offset + n];
             pos += n;
             Some(bytes)
         })
+    }
+
+    /// Borrow this range directly if its backing storage is contiguous.
+    pub fn contiguous(&self) -> Option<&[u8]> {
+        if self.is_empty() {
+            return Some(&[]);
+        }
+        let start = self.start as usize;
+        let offset = start % BLOCK;
+        let block = &self.body.blocks[start / BLOCK];
+        if let Some(bytes) = block.as_ref().get(offset..offset + self.len()) {
+            return Some(bytes);
+        }
+        // Only a completely new body can assign its own allocation to all
+        // blocks. A reused first block alone cannot establish contiguity.
+        if let Block::Region(buf, i) = block {
+            if *i as usize==start/BLOCK && buf.len()==self.body.len as usize &&
+               self.body.blocks[start/BLOCK..=(start+self.len()-1)/BLOCK].iter().enumerate()
+                    .all(|(n,b)|matches!(b,Block::Region(data,k) if Arc::ptr_eq(data,buf) && *k as usize == *i as usize+n)){
+                return buf.get(start..start+self.len());
+            }
+        }
+        None
+    }
+
+    /// A borrowed slice unless the range straddles independent blocks.
+    pub fn as_slice(&self) -> std::borrow::Cow<'_, [u8]> {
+        match self.contiguous() {
+            Some(b) => std::borrow::Cow::Borrowed(b),
+            None => std::borrow::Cow::Owned(self.to_vec()),
+        }
     }
 
     pub fn to_vec(&self) -> Vec<u8> {
@@ -140,13 +202,17 @@ const _: () = assert!(u32::MAX as usize / BLOCK <= u16::MAX as usize);
 #[derive(Default)]
 pub(super) struct Arena {
     directory: HashMap<[u8; 32], Place>,
-    bodies: Vec<Arc<Body>>,
+    pub(super) bodies: Vec<Arc<Body>>,
     pub used: u64,
 }
 
 impl Arena {
     pub fn len(&self) -> usize {
         self.bodies.len()
+    }
+
+    pub fn whole(&self, id: u32) -> Bytes {
+        self.view(id, 0, self.bodies[(id - 1) as usize].len)
     }
 
     pub fn view(&self, id: u32, start: u32, len: u32) -> Bytes {
@@ -164,7 +230,12 @@ impl Arena {
 
     // Hashes select candidates. Equality is always checked against the actual bytes.
     pub fn intern(&mut self, data: Prepared<'_>, budget: u64) -> Result<u32> {
-        let Prepared { raw, hash, keys } = data;
+        let Prepared {
+            raw,
+            hash,
+            keys,
+            allocation,
+        } = data;
         let len = raw.len() as u32;
         let old = self.directory.get(&hash).copied();
         if let Some(Place::Whole(id)) = old {
@@ -179,10 +250,30 @@ impl Arena {
             return Err(Error::DigestConflict);
         }
         let id = u32::try_from(self.bodies.len() + 1).map_err(|_| Error::Full)?;
-        let mut blocks = SmallVec::<[Arc<[u8]>; 1]>::with_capacity(raw.len().div_ceil(BLOCK));
+        let mut blocks = SmallVec::<[Block; 1]>::with_capacity(raw.len().div_ceil(BLOCK));
         let mut pending = HashMap::new();
+        let allocation = allocation.filter(|_| {
+            old.is_none()
+                && keys.iter().enumerate().all(|(i, key)| {
+                    !self.directory.contains_key(key) && pending.insert(*key, i as u16).is_none()
+                })
+        });
+        if allocation.is_none() {
+            pending.clear();
+        }
         let mut used = self.used;
         for (i, part) in raw.chunks(BLOCK).enumerate() {
+            if let Some(data) = allocation {
+                if !keys.is_empty() && keys[i] == hash {
+                    return Err(Error::DigestConflict);
+                }
+                used += part.len() as u64;
+                if used > budget {
+                    return Err(Error::PayloadLimit);
+                }
+                blocks.push(Block::Region(data.clone(), i as u16));
+                continue;
+            }
             let prior = if keys.is_empty() {
                 old
             } else {
@@ -213,7 +304,7 @@ impl Arena {
                 if used > budget {
                     return Err(Error::PayloadLimit);
                 }
-                blocks.push(Arc::from(part));
+                blocks.push(Block::Single(Arc::from(part)));
                 if !keys.is_empty() {
                     pending.insert(keys[i], i as u16);
                 }

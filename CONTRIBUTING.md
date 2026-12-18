@@ -8,7 +8,15 @@ Agents can use [Kitchen delivery](.agents/skills/kitchen-delivery/SKILL.md) and 
 
 Use Python 3.11+, Git 2.38+, stable Rust with Clippy and rustfmt, and a [C compiler](README.md#try-halo). A contributor can use a fork and a normal pull request. The commands that publish work require write access to `leoncscott543/softkitchen` and an existing GitHub sign-in through Git or `gh`. Keep credentials in your credential manager.
 
-From the root of any checkout with these scripts, use **one** of the following ways to start.
+From an upstream checkout, see who's working on each issue.
+
+```sh
+python -B scripts/kitchen.py status
+```
+
+The report reads open issues, assignees, GitHub branches, worktrees in this clone and open pull requests. A branch can be reserved before the label appears. A local worktree can outlive a network interruption. Check either signal with the owner. A fork with the same branch name appears separately. The report leaves local paths out and never claims work. “No claim seen” describes that moment. Only `start` reserves a branch.
+
+Use **one** of the following ways to start.
 
 ```sh
 python -B scripts/kitchen.py start 42
@@ -29,7 +37,9 @@ git diff
 python -B scripts/kitchen.py save -m "Keep the prior program alive after a failed check" -- halo/supervisor/process.rs halo/test_cli.py
 ```
 
-Name individual files. `save` refuses pre-staged changes, checks whitespace, commits and pushes the checkpoint. Each feature push gets quick checks. In a single-branch clone, Git may track only main. The helper pushes the feature by commit ID and preserves that fetch setting. In a shallow clone, verification reads the merge and its parents in a temporary repository.
+Name individual files. `save` refuses pre-staged changes, checks whitespace, commits and pushes the checkpoint. It checks every path component for local attachments and credential files. Removing a private file in a later commit leaves its bytes in Git history, so the helper also checks every outgoing commit. If it stops, move the intended changes to a clean branch before sharing them. Leave private material local.
+
+Each feature push gets quick checks. In a single-branch clone, Git may track only main. The helper pushes the feature by commit ID and preserves that fetch setting. In a shallow clone, verification reads the merge and its parents in a temporary repository.
 
 For a local run without publishing, use `python -B scripts/kitchen.py check`. Exercise the changed behavior yourself and record the recovery path. See the [feature list](FEATURES.md) for examples.
 
@@ -57,6 +67,8 @@ The [workflow](.github/workflows/halo.yml) checks the diff against the base comm
 [Version planning](scripts/version.py) recognizes the app, launcher, packager and files bundled with the app. `ship` advances the Halo patch in the root manifest and lockfile. When the optional lab's lockfile is tracked, the same commit updates its local Halo dependency. The lab keeps its own version. To choose a larger release, commit the matching Halo version in all of those files. To prepare a patch by hand after committing your work, fetch main and run `python -B scripts/version.py prepare`. Ordinary notes, skills and issue forms leave the version alone.
 
 The checks run with read-only access. Separate jobs attest the tested bytes and upload `Halo.exe` and `SHA256SUMS` to a draft. The [publisher](scripts/release.py) downloads and compares both assets before publishing. The final job checks the public tag, download, provenance, version and Hello World output. A build attestation records where the binary came from. Platform code signing and physical Android testing remain open.
+
+Every full build runs the packaged Android executable in an API 34 x86-64 emulator before it can pass **Kitchen CI**. To repeat the test on a public download, open [Android release check](https://github.com/leoncscott543/softkitchen/actions/workflows/android.yml), choose **Run workflow** on `main` and leave the tag blank for the latest release. A tag such as `v0.1.3` selects an earlier build. The job checks the checksum and build attestation first. It applies today's [handoff checks](scripts/handoff.py), so an old release may fail a newer privacy check. The summary shows the tested digest and the limits of the run.
 
 To [test a transfer](scripts/handoff.py) yourself, run `python -B scripts/handoff.py save ./Halo.exe sample-transfer` on Windows with the checked download. It creates its own disposable project and writes a synthetic document and fingerprint into a fresh folder. Take that folder and the same download to Linux, restore execute permission, then run `python3 -B scripts/handoff.py verify ./Halo.exe sample-transfer`. The check compares the history, restores a failed edit, runs the two good revisions and rejects a short copy. CI keeps the synthetic fixture for one day. Use the same Halo release on both hosts.
 

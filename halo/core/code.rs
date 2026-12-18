@@ -7,15 +7,16 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Default)]
 pub(super) struct Code {
     spaces: HashMap<u32, Space>,
-    runs: Vec<Run>,
+    pub(super) runs: Vec<Run>,
 }
 
 // The file-to-address translation is constant until a new section or mapping.
 // A run starts at an instruction ID. Links and unrelated records may intervene.
-struct Run {
-    first: u32,
-    space: u32,
-    address: u64,
+#[derive(Clone, Copy)]
+pub(super) struct Run {
+    pub(super) first: u32,
+    pub(super) space: u32,
+    pub(super) address: u64,
 }
 
 #[derive(Default)]
@@ -74,7 +75,18 @@ impl Space {
     }
 }
 
-impl Pool {
+impl<const INDEXED: bool> Pool<INDEXED> {
+    pub(super) fn index_pc(&mut self, id: Id, len: u32) {
+        let (space, address) = self
+            .location(id)
+            .expect("published instruction has a location");
+        self.code.spaces.entry(space.number()).or_default().push(
+            address,
+            address + u64::from(len),
+            id.number(),
+        );
+    }
+
     /// Index an instruction in one coordinate space. A section and an image
     /// have different identities even if both start at address zero.
     pub fn instruction(

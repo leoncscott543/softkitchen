@@ -127,6 +127,9 @@ fn ignored(name: &OsStr, directory: bool) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };
+    if name.eq_ignore_ascii_case(crate::document::ATTACHMENTS) {
+        return true;
+    }
     if directory {
         return matches!(
             name,
@@ -254,6 +257,23 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn attachment_edits_do_not_trigger_rebuilds() {
+        let Tree(ref root) = Tree::new();
+        let mut files = Watcher::new(root).unwrap();
+        let dir = root.join("notes").join(".CoDeX-AtTaChMeNtS");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("sample.md"), "local").unwrap();
+        assert!(files.is_current().unwrap());
+        let guide = "notes/.codex-attachments-guide.md";
+        fs::write(root.join(guide), "keep this").unwrap();
+        assert_eq!(files.poll(), None);
+        assert_eq!(files.poll(), Some(vec![PathBuf::from(guide)]));
+        fs::write(dir.join("sample.md"), "new edit").unwrap();
+        assert!(files.is_current().unwrap());
+        assert_eq!(files.capture().unwrap().len(), 1);
     }
 
     #[test]

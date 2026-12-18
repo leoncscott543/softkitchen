@@ -45,7 +45,7 @@ fn key(screen: &mut Screen, p: &Pool, code: KeyCode) {
 #[test]
 fn hold_pin_follow_back_and_compare() {
     let feed = Feed::new().unwrap();
-    let mut p = feed.pool.write().unwrap();
+    let mut p = Pool::new().unwrap();
     let (old, line) = build(&mut p, 2);
     let mut s = Screen::default();
     s.submit(&p, "op=mov".into()).unwrap();
@@ -90,7 +90,7 @@ fn hold_pin_follow_back_and_compare() {
 #[test]
 fn every_view_fits_without_emitting_project_controls() {
     let feed = Feed::new().unwrap();
-    let mut p = feed.pool.write().unwrap();
+    let mut p = Pool::new().unwrap();
     p.put("abc\x1b[2J漢字", "raw", b"a\n\x1b]0;hidden\x07")
         .unwrap();
     let mut s = Screen::default();
@@ -131,7 +131,7 @@ fn every_view_fits_without_emitting_project_controls() {
 fn frame_budget() {
     use std::{hint::black_box, time::Instant};
     let feed = Feed::new().unwrap();
-    let mut p = feed.pool.write().unwrap();
+    let mut p = Pool::new().unwrap();
     for x in 0..128 {
         build(&mut p, x);
     }
@@ -162,7 +162,7 @@ fn frame_budget() {
 #[test]
 fn unicode_inside_the_left_pane_keeps_the_separator_in_place() {
     let feed = Feed::new().unwrap();
-    let mut p = feed.pool.write().unwrap();
+    let mut p = Pool::new().unwrap();
     p.put("図面 | 部品.c", "c", "// café 你好\n".as_bytes())
         .unwrap();
     let mut s = Screen::default();
